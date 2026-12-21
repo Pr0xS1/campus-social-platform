@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+     fill="none" stroke="#101010" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <title>个人主页</title>
+  <circle cx="12" cy="7.25" r="4.25"/>
+  <path d="M4 21v-1c0-3.45 3.58-5.75 8-5.75s8 2.3 8 5.75v1"/>
+</svg>

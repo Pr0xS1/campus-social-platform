@@ -1,0 +1,51 @@
+.brand, nav a {
+  display: flex;
+  align-items: center;
+  border-radius: 30px;
+}
+
+.brand {
+  width: fit-content;
+  gap: 10px;
+  margin: 0 0 28px 4px;
+  font: 750 30px/1 system-ui, sans-serif;
+  letter-spacing: -1px;
+}
+
+nav { display: grid; gap: 8px; }
+nav a {
+  width: fit-content;
+  padding: 0 18px 0 15px;
+  height: 56px;
+  gap: 16px;
+  font-size: 19px;
+}
+nav img, nav svg { width: 26px; height: 26px; }
+nav a[aria-current] { font-weight: 700; }
+nav a:not([aria-current]) svg, nav a[aria-current] img { display: none; }
+@media (hover: hover) {
+  nav a:hover { background: #f4f5f6; }
+}
+
+@media (max-width: 768px) {
+  .brand { margin: auto; height: 56px; }
+  .brand img { width: 36px; height: 36px; }
+  .brand span, nav span { display: none; }
+  nav {
+    position: fixed;
+    inset: auto 0 0;
+    background: white;
+    border-top: 1px solid var(--border);
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  nav a { width: 100%; padding: 0; justify-content: center; }
+  nav [data-route="profile"] {
+    position: fixed;
+    left: 3px;
+    top: env(safe-area-inset-top);
+    width: 52px;
+  }
+  nav [data-route="publish"] :is(img, svg) { width: 29px; height: 29px; }
+}

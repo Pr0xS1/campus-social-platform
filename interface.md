@@ -4,15 +4,17 @@
 
 前端使用原生 HTML5、CSS3 和 JavaScript，首版拟由 Node.js + Express 提供页面和同源 JSON 接口，SQLite 在服务端保存共享数据。电脑与手机打开同一个服务地址即可使用同一份动态、账号、关注和评论。开发时各人可以使用独立测试库，联调时统一访问一台联调设备。刷新页面或重新打开列表即可读取另一台设备的新数据。
 
-建议将页面和静态资源放在 `public/`，后端路由放在 `server/`。A 管 `public/` 下的首页、他人主页与公共样式，B 管账户页面组，C 管动态页面组。服务入口、数据库迁移和公共页面约定的修改先共同对齐。具体目录和启动命令在服务骨架可运行后写回 README。
+当前预览使用原生 JavaScript 单页面应用。浏览器加载一次 `public/index.html`，再由 `public/main.js` 读取 Hash 路由并更新主内容区。启动步骤见 [README](README.md)。现阶段仅使用模拟数据，下文的后端接口和权限为后续计划。
 
 | 页面 | 路径约定 | 负责 |
 | --- | --- | --- |
-| 首页 | `/`，登录后可切换全站与关注流 | A |
-| 他人主页 | `/user.html?id={userId}` | A |
-| 注册、登录、找回 | `/register.html`、`/login.html`、`/forgot-password.html` | B |
-| 个人主页、资料编辑和后台 | `/me.html`、`/settings.html`、`/admin.html` | B |
-| 动态发布与详情 | `/publish.html`、`/post.html?id={postId}` | C |
+| 首页 | `/#/home`，根地址默认进入首页 | A |
+| 关注 | `/#/following`，可追加 `?author=user-01` 按作者筛选 | A |
+| 发布 | `/#/publish`，当前占位 | C |
+| 私信、通知 | `/#/message`、`/#/notification`，当前占位 | A |
+| 个人主页 | `/#/profile`，当前占位 | B |
+
+后续他人主页由 A 负责，注册、登录、找回、资料编辑和后台由 B 负责，动态详情由 C 负责。接入具体功能时再确定这些页面的地址。
 
 ## 接口草案
 
