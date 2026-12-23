@@ -9,7 +9,8 @@ const activePaths = {
 };
 
 export function createNavigation(nav, routes) {
-  for (const [name, { label }] of Object.entries(routes)) {
+  for (const [name, { label, hidden }] of Object.entries(routes)) {
+    if (hidden) continue;
     const link = document.createElement('a');
     link.href = '#/' + name;
     link.dataset.route = name;

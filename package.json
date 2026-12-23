@@ -1,0 +1,11 @@
+{
+  "name": "campus-social-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Litchi 校园生活交友平台",
+  "scripts": {
+    "preview": "node server/dev.mjs",
+    "test": "node --test --test-isolation=none"
+  }
+}

@@ -2,11 +2,21 @@
   padding: 20px var(--gutter);
   border-bottom: 1px solid var(--border);
 }
-.post header { display: flex; align-items: center; gap: 9px; }
+.post header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; }
 .avatar { width: 46px; height: 46px; border-radius: 50%; }
 .post strong { font-size: 18px; overflow-wrap: anywhere; }
 .time { color: var(--muted); font-size: 15px; white-space: nowrap; }
 .time::before { content: "·"; margin-right: 9px; }
+.visibility-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f4f5f6;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.post-body { display: block; color: inherit; }
+.post-body-link { border-radius: 8px; }
 .content {
   margin-top: 9px;
   white-space: pre-wrap;
@@ -50,25 +60,47 @@
   background: #080f24bf;
   color: white;
 }
-.post footer {
+.post .post-actions {
   margin-top: 16px;
   display: flex;
   justify-content: space-between;
   padding-right: 7%;
   color: var(--muted);
 }
-.post footer span { display: flex; align-items: center; gap: 8px; }
-.post footer img { width: 22px; height: 22px; opacity: .67; }
+.post-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 0;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+button.post-action, a.post-action { cursor: pointer; }
+.post-action img { width: 22px; height: 22px; opacity: .67; }
+.like-button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+.like-button[aria-pressed="true"] img { opacity: 1; }
+.post-action:disabled { cursor: progress; opacity: .55; }
+.post-action--static { cursor: default; }
+.feed-empty {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  padding: 24px var(--gutter);
+  color: var(--muted);
+}
 
 @media (max-width: 768px) {
   .post { padding-block: 16px; }
   .avatar { width: 40px; height: 40px; }
   .post strong { font-size: 16px; }
-  .time, .post footer { font-size: 14px; }
+  .time, .post .post-actions { font-size: 14px; }
   .content { font-size: 16px; line-height: 1.5; }
   .media { border-radius: 12px; }
   .video::before { width: 46px; height: 46px; }
   .video::after { border-left-width: 15px; border-block-width: 10px; }
-  .post footer span { gap: 6px; }
-  .post footer img { width: 20px; height: 20px; }
+  .post-action { gap: 6px; }
+  .post-action img { width: 20px; height: 20px; }
 }
