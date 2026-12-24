@@ -2,19 +2,19 @@
 
 ## 多人多端的运行方式
 
-前端使用原生 HTML5、CSS3 和 JavaScript，首版拟由 Node.js + Express 提供页面和同源 JSON 接口，SQLite 在服务端保存共享数据。电脑与手机打开同一个服务地址即可使用同一份动态、账号、关注和评论。开发时各人可以使用独立测试库，联调时统一访问一台联调设备。刷新页面或重新打开列表即可读取另一台设备的新数据。
+前端使用原生 HTML5、CSS3 和 JavaScript，当前由 Node.js 内置 HTTP 服务 提供页面和同源 JSON 接口，SQLite 在服务端保存共享数据。电脑与手机打开同一个服务地址即可使用同一份动态、账号、关注和评论。开发时各人可以使用独立测试库，联调时统一访问一台联调设备。刷新页面或重新打开列表即可读取另一台设备的新数据。
 
-当前预览使用原生 JavaScript 单页面应用。浏览器加载一次 `public/index.html`，再由 `public/main.js` 读取 Hash 路由并更新主内容区。启动步骤见 [README](README.md)。现阶段仅使用模拟数据，下文的后端接口和权限为后续计划。
+当前预览使用原生 JavaScript 单页面应用。浏览器加载一次 `public/index.html`，再由 `public/main.js` 读取 Hash 路由并更新主内容区。启动步骤见 [README](README.md)。账号与会话已接入 SQLite，动态与关注仍使用模拟数据。
 
 | 页面 | 路径约定 | 负责 |
 | --- | --- | --- |
 | 首页 | `/#/home`，根地址默认进入首页 | A |
 | 关注 | `/#/following`，可追加 `?author=user-01` 按作者筛选 | A |
-| 发布 | `/#/publish`，当前占位 | C |
+| 发布 | `/#/publish` | C |
 | 私信、通知 | `/#/message`、`/#/notification`，当前占位 | A |
-| 个人主页 | `/#/profile`，当前占位 | B |
+| 个人主页 | `/#/profile` | B |
 
-后续他人主页由 A 负责，注册、登录、找回、资料编辑和后台由 B 负责，动态详情由 C 负责。接入具体功能时再确定这些页面的地址。
+B 的登录、注册、找回、编辑、管理入口分别为 `#/login`、`#/register`、`#/forgot`、`#/settings`、`#/admin`。C 的动态详情为 `#/post?id=...`。
 
 ## 接口草案
 
@@ -23,9 +23,9 @@
 | 操作 | 请求 | 关键输入或输出 | 负责 |
 | --- | --- | --- | --- |
 | 注册、登录、登出、当前账号 | `POST /auth/register`、`POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | `studentId`、`password`、`rememberMe`，注册另接收资料字段。`me` 返回 `id`、`role`、`nickname`、`avatarUrl` | B |
-| 找回密码、修改资料 | `POST /auth/password-reset`、`PATCH /users/me` | 找回使用仅供演示的管理员发放一次性验证码，提交学号、验证码及新密码。资料字段为 `nickname`、`avatarUrl`、`bio`、`interests` | B |
+| 找回密码、修改资料 | `POST /auth/password-reset`、`PATCH /users/me` | 找回使用仅供演示的管理员发放一次性验证码，提交 studentId、code 及 newPassword。资料字段为 `nickname`、`avatarUrl`、`bio`、`interests` | B |
 | 公开资料 | `GET /users/:id` | 返回公开资料和账号 ID | B |
-| 管理账号 | `GET /admin/users`、`PATCH /admin/users/:id/status`、`POST /admin/users/:id/reset-profile` | 管理员查看账号、封禁和恢复，重置头像、昵称、简介和兴趣为默认值 | B |
+| 管理账号 | `GET /admin/users`、`PATCH /admin/users/:id/status`、`POST /admin/users/:id/reset-profile` | 管理员通过 `POST /admin/users/:id/reset-code` 签发验证码。查看账号、封禁和恢复，重置头像、昵称、简介和兴趣为默认值 | B |
 | 查看动态流和作者动态 | `GET /posts?scope=all`、`GET /posts?authorId=&cursor=` | 倒序返回可见动态。作者本人查询自己的历史可包含仅自己可见的动态 | C |
 | 上传与发布 | `POST /uploads`、`POST /posts` | 上传用 `multipart/form-data` 并返回 `url`。发布用 `content`、`imageUrls`、`visibility` | C |
 | 动态详情、删除 | `GET /posts/:id`、`DELETE /posts/:id` | 详情含时间、点赞数与评论列表，删除限作者 | C |

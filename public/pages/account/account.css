@@ -1,0 +1,50 @@
+.account { overflow-wrap: anywhere; }
+.account-form {
+  display: grid;
+  gap: 18px;
+  max-width: 444px;
+  margin: 0 auto;
+  padding: clamp(24px, 6vh, 64px) var(--gutter);
+}
+.account-logo { width: 66px; margin: auto; }
+.account-form h2 { text-align: center; margin: 0 0 12px; font-size: 26px; }
+.account-form label:not(.button) { display: grid; gap: 8px; font-size: 15px; }
+.account-form textarea { height: 84px; padding: 12px 14px; resize: vertical; }
+.account-form a, .toggle, .manage { color: #cb163d; font-weight: 600; }
+.account-form .form-error:empty, .account-info p:empty, .tags:empty { display: none; }
+.password-box { position: relative; }
+.password-box input { padding-right: 64px; }
+.toggle { position: absolute; right: 6px; top: 0; height: 100%; font: inherit; }
+.account-row, .avatar-picker, .tags { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.account-form .account-row { justify-content: space-between; font-size: 14px; }
+.account-form label.remember { display: flex; align-items: center; }
+.remember input { width: 17px; height: 17px; accent-color: var(--accent); margin: 0; }
+.account-switch { text-align: center; font-size: 15px; }
+.avatar-picker img, .account-info img {
+  border-radius: 50%;
+  width: 76px;
+  height: 76px;
+  background: #fff1f4;
+  object-fit: cover;
+}
+.avatar-picker label:focus-within { outline: 2px solid var(--accent); }
+.account-info, .student { padding: 24px var(--gutter); border-bottom: 1px solid var(--border); }
+.account-info { background: linear-gradient(#fff1f4, white 132px); }
+.account-info img { margin-right: auto; width: 88px; height: 88px; border: 3px solid white; }
+.account-info h2 { margin: 18px 0 0; }
+.account-info .bio { line-height: 1.6; white-space: pre-wrap; margin-top: 8px; }
+.tags, .manage { margin-top: 16px; }
+.manage { display: inline-block; }
+.tags span { color: #a71636; background: #fff1f4; border-radius: 18px; padding: 5px 12px; font-size: 14px; }
+.account h3 { font-size: 17px; margin: 0; padding: 16px var(--gutter); border-bottom: 1px solid var(--border); }
+.logout, .student p { color: var(--muted); font-size: 14px; }
+.student p { margin: 8px 0; }
+.student button { border: 1px solid var(--border); border-radius: 24px; padding: 9px 14px; font: inherit; font-size: 14px; }
+.student button:disabled { opacity: .5; }
+.student output { display: block; margin-top: 10px; color: #aa1633; }
+.start-post { display: flex; width: fit-content; margin: auto; }
+@media (max-width: 420px) {
+  .account-info img { width: 64px; height: 64px; }
+  .account-info .button { font-size: 14px; padding-inline: 14px; }
+  .student .account-row { gap: 6px; }
+}

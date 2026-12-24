@@ -2,6 +2,10 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
+import { createAccounts } from './accounts.mjs';
+
+const database = process.env.LITCHI_DB || new URL('../database/campus.db', import.meta.url);
+const accounts = await createAccounts(database, process.env.ADMIN_PASSWORD);
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -16,6 +20,7 @@ const types = {
 const port = Number(process.env.PORT || 3000);
 const server = createServer(async (request, response) => {
   const path = request.url.split('?')[0];
+  if (path.startsWith('/api/')) return accounts(request, response);
   const file = path === '/' ? '/index.html' : path;
   const type = types[extname(file)];
   if (!type || !/^\/(?:[\w-]+\/)*[\w-]+\.[a-z0-9]+$/.test(file)) {

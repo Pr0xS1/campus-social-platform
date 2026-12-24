@@ -4,6 +4,7 @@ import { followingPage } from './pages/following/following.js';
 import { publishPage } from './pages/publish/publish.js';
 import { postPage } from './pages/post/post.js';
 import { placeholder } from './pages/placeholder.js';
+import { accountPage } from './pages/account/account.js';
 
 // 新页面接入时，替换对应的 render 即可。
 const routes = {
@@ -13,7 +14,12 @@ const routes = {
   post:         { label: '动态详情', render: postPage, hidden: true },
   message:      { label: '私信', render: () => placeholder() },
   notification: { label: '通知', render: () => placeholder() },
-  profile:      { label: '个人主页', render: () => placeholder() },
+  profile:      { label: '个人主页', render: () => accountPage('profile') },
+  login:        { label: '登录', hidden: true, render: () => accountPage('login') },
+  register:     { label: '注册', hidden: true, render: () => accountPage('register') },
+  forgot:       { label: '找回密码', hidden: true, render: () => accountPage('forgot') },
+  settings:     { label: '编辑资料', hidden: true, render: () => accountPage('settings') },
+  admin:        { label: '账号管理', hidden: true, render: () => accountPage('admin') },
 };
 
 const page = document.querySelector('#page');
@@ -29,7 +35,7 @@ async function renderRoute() {
 
   const current = ++revision;
   const route = routes[name];
-  selectNav(name);
+  selectNav(['login', 'register', 'forgot', 'settings', 'admin'].includes(name) ? 'profile' : name);
   document.title = route.label + ' · Litchi';
   page.setAttribute('aria-label', route.label);
   page.setAttribute('aria-busy', 'true');
@@ -42,7 +48,7 @@ async function renderRoute() {
   } catch (error) {
     if (current !== revision) return;
     console.error(error);
-    page.replaceChildren(placeholder('动态加载失败，请刷新重试'));
+    page.replaceChildren(placeholder('页面加载失败，请刷新重试'));
   }
   page.removeAttribute('aria-busy');
   window.scrollTo(0, 0);
