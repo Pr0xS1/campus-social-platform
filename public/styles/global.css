@@ -1,0 +1,26 @@
+:root {
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: #101010;
+  background: #fff;
+  --border: #e0e4e8;
+  --muted: #60646b;
+  --accent: #e51b43;
+  --gutter: 24px;
+  --top: 0px;
+  --bottom: 0px;
+}
+
+* { box-sizing: border-box; }
+body, p { margin: 0; }
+a { text-decoration: none; color: inherit; }
+img, svg { display: block; }
+button { background: none; border: 0; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+@media (max-width: 768px) {
+  :root {
+    --gutter: 16px;
+    --top: calc(56px + env(safe-area-inset-top));
+    --bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+}
