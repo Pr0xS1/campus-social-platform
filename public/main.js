@@ -15,6 +15,8 @@ const routes = {
   message:      { label: '私信', render: () => placeholder() },
   notification: { label: '通知', render: () => placeholder() },
   profile:      { label: '个人主页', render: () => accountPage('profile') },
+  'profile/comments': { label: '我的评论', hidden: true, render: () => accountPage('profile-comments') },
+  'profile/likes':    { label: '我的点赞', hidden: true, render: () => accountPage('profile-likes') },
   login:        { label: '登录', hidden: true, render: () => accountPage('login') },
   register:     { label: '注册', hidden: true, render: () => accountPage('register') },
   forgot:       { label: '找回密码', hidden: true, render: () => accountPage('forgot') },
@@ -35,7 +37,8 @@ async function renderRoute() {
 
   const current = ++revision;
   const route = routes[name];
-  selectNav(['login', 'register', 'forgot', 'settings', 'admin'].includes(name) ? 'profile' : name);
+  const profileRoute = ['login', 'register', 'forgot', 'settings', 'admin', 'profile/comments', 'profile/likes'];
+  selectNav(profileRoute.includes(name) ? 'profile' : name);
   document.title = route.label + ' · Litchi';
   page.setAttribute('aria-label', route.label);
   page.setAttribute('aria-busy', 'true');

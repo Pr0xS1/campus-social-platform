@@ -1,26 +1,14 @@
 import { ApiError } from './apiError.js';
-import { getCurrentUser } from './sessionService.js';
-import {
-  getPostById,
-  insertComment,
-  insertPost,
-  listComments,
-  listPosts,
-  removePost,
-  setPostLike,
-} from './mockStore.js';
 
-// 这组限制是模拟阶段的前端约定；接入后端时以服务端校验为准。
+// 前端提前校验的最长输入、图片类型和大小，服务端会再次执行同样的限制。
 export const POST_LIMITS = Object.freeze({
   contentMaxLength: 2000,
   commentMaxLength: 500,
   maxImages: 9,
   maxImageBytes: 5 * 1024 * 1024,
+  maxPageSize: 50,
   imageTypes: Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif']),
 });
-
-// 记录模拟上传生成的临时地址，防止把任意 blob: 地址当成合法图片写入。
-const mockUploadedUrls = new Set();
 
 export function isValidImageLink(value) {
   if (typeof value !== 'string' || value.trim() === '') return false;
@@ -34,36 +22,29 @@ export function isValidImageLink(value) {
 
 function isAllowedStoredImageUrl(value) {
   if (typeof value !== 'string' || value.trim() === '') return false;
-  if (mockUploadedUrls.has(value)) return true;
   if (/^\/uploads\/[a-z0-9._-]+$/i.test(value) && !value.includes('..')) return true;
   return isValidImageLink(value);
 }
 
 export function normalizePostDraft({ content = '', imageUrls = [], visibility = 'public' } = {}) {
-  if (typeof content !== 'string') {
-    throw new ApiError('VALIDATION_ERROR', '动态正文格式不正确');
-  }
+  if (typeof content !== 'string') throw new ApiError('VALIDATION_ERROR', '动态正文格式不正确');
   const normalizedContent = content.trim();
   if (normalizedContent.length > POST_LIMITS.contentMaxLength) {
     throw new ApiError('VALIDATION_ERROR', `动态正文不能超过 ${POST_LIMITS.contentMaxLength} 字`);
   }
-  if (!Array.isArray(imageUrls)) {
-    throw new ApiError('VALIDATION_ERROR', '图片列表格式不正确');
-  }
+  if (!Array.isArray(imageUrls)) throw new ApiError('VALIDATION_ERROR', '图片列表格式不正确');
   if (imageUrls.length > POST_LIMITS.maxImages) {
     throw new ApiError('VALIDATION_ERROR', `最多添加 ${POST_LIMITS.maxImages} 张图片`);
   }
-  if (normalizedContent === '' && imageUrls.length === 0) {
-    throw new ApiError('VALIDATION_ERROR', '请填写正文或添加图片');
-  }
-  if (visibility !== 'public' && visibility !== 'private') {
-    throw new ApiError('VALIDATION_ERROR', '可见范围不正确');
-  }
+  if (!normalizedContent && imageUrls.length === 0) throw new ApiError('VALIDATION_ERROR', '请填写正文或添加图片');
+  if (visibility !== 'public' && visibility !== 'private') throw new ApiError('VALIDATION_ERROR', '可见范围不正确');
+  if (imageUrls.some((url) => typeof url !== 'string')) throw new ApiError('VALIDATION_ERROR', '图片地址格式不正确');
   const normalizedUrls = imageUrls.map((url) => {
-    if (!isAllowedStoredImageUrl(url)) {
-      throw new ApiError('VALIDATION_ERROR', '图片地址无效：图片链接只接受 http 或 https 地址');
+    const normalized = url.trim();
+    if (!isAllowedStoredImageUrl(normalized)) {
+      throw new ApiError('VALIDATION_ERROR', '图片地址无效：只接受本站上传地址或 http/https 图片链接');
     }
-    return url.trim();
+    return normalized;
   });
   return { content: normalizedContent, imageUrls: normalizedUrls, visibility };
 }
@@ -72,83 +53,145 @@ export function assertValidImageFile(file) {
   if (!file || !POST_LIMITS.imageTypes.includes(file.type)) {
     throw new ApiError('VALIDATION_ERROR', '仅支持 JPEG、PNG、WebP 或 GIF 图片');
   }
-  if (!Number.isFinite(file.size) || file.size <= 0) {
-    throw new ApiError('VALIDATION_ERROR', '不能上传空文件');
-  }
+  if (!Number.isFinite(file.size) || file.size <= 0) throw new ApiError('VALIDATION_ERROR', '不能上传空文件');
   if (file.size > POST_LIMITS.maxImageBytes) {
     throw new ApiError('VALIDATION_ERROR', `单张图片不能超过 ${POST_LIMITS.maxImageBytes / 1024 / 1024} MB`);
   }
   return file;
 }
 
-async function requireViewer(message = '请先登录') {
-  const viewer = await getCurrentUser();
-  if (!viewer) throw new ApiError('UNAUTHORIZED', message, 401);
-  return viewer;
+function apiUrl(path) {
+  return '/api' + path;
 }
 
-async function viewerId() {
-  return (await getCurrentUser())?.id ?? null;
+function parsePayload(response, payload) {
+  if (!response.ok) {
+    throw new ApiError(
+      payload?.error?.code || `HTTP_${response.status}`,
+      payload?.error?.message || '请求失败，请稍后重试',
+      response.status,
+    );
+  }
+  if (!payload || !Object.hasOwn(payload, 'data')) {
+    throw new ApiError('INVALID_RESPONSE', '服务响应格式不正确', response.status);
+  }
+  return payload.data;
+}
+
+async function request(path, { method = 'GET', body } = {}) {
+  const options = { method, headers: {}, credentials: 'same-origin' };
+  if (body !== undefined) {
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(body);
+  }
+  let response;
+  try {
+    response = await fetch(apiUrl(path), options);
+  } catch {
+    throw new ApiError('NETWORK_ERROR', '无法连接服务，请确认后端已启动', 0);
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError('INVALID_RESPONSE', '服务返回了无法解析的数据', response.status);
+  }
+  return parsePayload(response, payload);
+}
+
+async function requestAll(pathWithQuery) {
+  const items = [];
+  let cursor = null;
+  let pages = 0;
+  do {
+    const path = pathWithQuery + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+    const page = await request(path);
+    if (!page || !Array.isArray(page.items)) {
+      throw new ApiError('INVALID_RESPONSE', '动态列表响应格式不正确');
+    }
+    items.push(...page.items);
+    cursor = page.nextCursor;
+    pages += 1;
+    if (pages > 1000) throw new ApiError('INVALID_RESPONSE', '动态分页数据异常');
+  } while (cursor);
+  return items;
 }
 
 export async function listHomePosts() {
-  return listPosts({ viewerId: await viewerId() });
+  return requestAll(`/posts?scope=all&limit=${POST_LIMITS.maxPageSize}`);
 }
 
 export async function getPostsByAuthor(authorId) {
-  return listPosts({ viewerId: await viewerId(), authorId });
+  if (!authorId) return [];
+  return requestAll(`/posts?authorId=${encodeURIComponent(authorId)}&limit=${POST_LIMITS.maxPageSize}`);
+}
+
+export async function getMyComments() {
+  return requestAll(`/me/comments?limit=${POST_LIMITS.maxPageSize}`);
+}
+
+export async function getMyLikedPosts() {
+  return requestAll(`/me/likes?limit=${POST_LIMITS.maxPageSize}`);
 }
 
 export async function getPostDetail(postId) {
-  const post = getPostById(postId, await viewerId());
-  if (!post) return null;
-  return { ...post, comments: listComments(post.id) };
+  try {
+    return await request(`/posts/${encodeURIComponent(postId)}`);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'NOT_FOUND') return null;
+    throw error;
+  }
 }
 
 export async function publishPost(draft) {
-  const viewer = await requireViewer('请先登录后再发布动态');
   const normalized = normalizePostDraft(draft);
-  return insertPost({ authorId: viewer.id, viewer, ...normalized });
+  return request('/posts', { method: 'POST', body: normalized });
 }
 
 export async function deletePost(postId) {
-  const viewer = await requireViewer('请先登录后再删除动态');
-  removePost(postId, viewer.id);
-  return { id: String(postId) };
+  return request(`/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' });
 }
 
 export async function likePost(postId) {
-  const viewer = await requireViewer('请先登录后再点赞');
-  return setPostLike(postId, viewer.id, true);
+  return request(`/posts/${encodeURIComponent(postId)}/like`, { method: 'PUT' });
 }
 
 export async function unlikePost(postId) {
-  const viewer = await requireViewer('请先登录后再点赞');
-  return setPostLike(postId, viewer.id, false);
+  return request(`/posts/${encodeURIComponent(postId)}/like`, { method: 'DELETE' });
 }
 
 export async function addComment(postId, rawContent) {
-  const viewer = await requireViewer('请先登录后再评论');
-  if (typeof rawContent !== 'string') {
-    throw new ApiError('VALIDATION_ERROR', '评论格式不正确');
-  }
+  if (typeof rawContent !== 'string') throw new ApiError('VALIDATION_ERROR', '评论格式不正确');
   const content = rawContent.trim();
   if (!content) throw new ApiError('VALIDATION_ERROR', '评论内容不能为空');
   if (content.length > POST_LIMITS.commentMaxLength) {
     throw new ApiError('VALIDATION_ERROR', `评论不能超过 ${POST_LIMITS.commentMaxLength} 字`);
   }
-  return insertComment({ postId, authorId: viewer.id, viewer, content });
+  return request(`/posts/${encodeURIComponent(postId)}/comments`, { method: 'POST', body: { content } });
 }
 
-// 模拟上传只生成当前页面有效的临时预览地址，并不是真实文件上传。
-// 接入后端后，这里改为 POST /api/uploads 的 multipart/form-data 请求。
+async function uploadOne(file) {
+  const form = new FormData();
+  form.append('image', file, file.name || 'image');
+  let response;
+  try {
+    response = await fetch('/api/uploads', { method: 'POST', body: form, credentials: 'same-origin' });
+  } catch {
+    throw new ApiError('NETWORK_ERROR', '无法连接服务，请确认后端已启动', 0);
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError('INVALID_RESPONSE', '上传服务返回了无法解析的数据', response.status);
+  }
+  return parsePayload(response, payload).url;
+}
+
 export async function uploadImages(fileList) {
   const files = Array.from(fileList);
   for (const file of files) assertValidImageFile(file);
-  const urls = files.map((file) => {
-    const url = URL.createObjectURL(file);
-    mockUploadedUrls.add(url);
-    return url;
-  });
+  const urls = [];
+  for (const file of files) urls.push(await uploadOne(file));
   return urls;
 }

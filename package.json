@@ -7,6 +7,7 @@
   "scripts": {
     "preview": "node server/dev.mjs",
     "preview:lan": "node server/dev.mjs --lan",
+    "seed:demo": "node database/seed.mjs",
     "test": "node --test --test-isolation=none"
   }
 }

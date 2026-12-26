@@ -3,10 +3,18 @@ import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createAccounts } from './accounts.mjs';
+import { createApp } from './app.mjs';
+import { defaultDatabasePath, openDatabase } from './database.mjs';
+import { createPosts } from './posts.mjs';
 
-const database = process.env.LITCHI_DB || new URL('../database/campus.db', import.meta.url);
-const accounts = await createAccounts(database, process.env.ADMIN_PASSWORD);
+const database = defaultDatabasePath();
+const uploadDir = process.env.LITCHI_UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url));
+const db = openDatabase(database);
+const accounts = await createAccounts(db, process.env.ADMIN_PASSWORD);
+const posts = createPosts(db, { uploadDir });
+const app = createApp({ accounts, posts });
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -21,7 +29,7 @@ const types = {
 const port = Number(process.env.PORT || 3000);
 const server = createServer(async (request, response) => {
   const path = request.url.split('?')[0];
-  if (path.startsWith('/api/')) return accounts(request, response);
+  if (path.startsWith('/api/') || path.startsWith('/uploads/')) return app(request, response);
   const file = path === '/' ? '/index.html' : path;
   const type = types[extname(file)];
   if (!type || !/^\/(?:[\w-]+\/)*[\w-]+\.[a-z0-9]+$/.test(file)) {
