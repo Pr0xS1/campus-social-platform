@@ -39,6 +39,7 @@
 .account h3 { font-size: 17px; margin: 0; padding: 16px var(--gutter); border-bottom: 1px solid var(--border); }
 .logout, .student p { color: var(--muted); font-size: 14px; }
 .student p { margin: 8px 0; }
+.student-search { margin: 16px var(--gutter); width: calc(100% - 2 * var(--gutter)); }
 .student button { border: 1px solid var(--border); border-radius: 24px; padding: 9px 14px; font: inherit; font-size: 14px; }
 .student button:disabled { opacity: .5; }
 .student output { display: block; margin-top: 10px; color: #aa1633; }

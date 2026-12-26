@@ -166,7 +166,26 @@ async function profilePage(user) {
 async function adminPage() {
   const page = shell('账号管理', 'profile');
   const { items } = await accountRequest('/admin/users');
-  if (!items.length) page.insertAdjacentHTML('beforeend', '<p class="feed-empty">暂无学生账号</p>');
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'text-input student-search';
+  search.placeholder = '搜索学号或昵称';
+  search.setAttribute('aria-label', search.placeholder);
+  const empty = document.createElement('p');
+  empty.className = 'feed-empty';
+  empty.textContent = items.length ? '没有匹配的学生账号' : '暂无学生账号';
+  const list = document.createElement('div');
+  page.append(search, empty, list);
+  function filterStudents() {
+    const query = search.value.trim().toLowerCase();
+    let matches = 0;
+    for (const row of list.children) {
+      row.hidden = !row.dataset.search.includes(query);
+      if (!row.hidden) matches++;
+    }
+    empty.hidden = matches > 0;
+  }
+  search.oninput = filterStudents;
   for (let student of items) {
     const row = document.createElement('section');
     row.className = 'student';
@@ -174,6 +193,7 @@ async function adminPage() {
       <button data-action="reset-profile">重置资料</button><button data-action="reset-code">生成验证码</button></div>
       <output></output>`;
     function update() {
+      row.dataset.search = (student.studentId + ' ' + student.nickname).toLowerCase();
       row.querySelector('strong').textContent = student.nickname;
       row.querySelector('p').textContent = student.studentId + (student.banned ? ' · 已封禁' : ' · 正常');
       row.querySelector('[data-action=status]').textContent = student.banned ? '解封' : '封禁';
@@ -200,8 +220,9 @@ async function adminPage() {
         update();
       }
     };
-    page.append(row);
+    list.append(row);
   }
+  filterStudents();
   return page;
 }
 
