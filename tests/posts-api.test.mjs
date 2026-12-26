@@ -240,6 +240,7 @@ test('上传接口校验登录、MIME、文件签名、大小并可通过静态�
   const app = await launch();
   t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
   const alice = await register(app, '10000031', '上传同学');
+  const bob = await register(app, '10000032', '另一位上传测试同学');
 
   const guest = await api(app, '/api/uploads', { method: 'POST', body: pngForm() });
   assert.equal(guest.status, 401);
@@ -253,11 +254,14 @@ test('上传接口校验登录、MIME、文件签名、大小并可通过静态�
   assert.equal(existsSync(savedPath), true);
   assert.equal(app.db.prepare('SELECT userId FROM uploads WHERE url=?').get(uploaded.data.url).userId, alice.user.id);
 
-  const served = await api(app, uploaded.data.url);
+  const served = await api(app, uploaded.data.url, { cookie: alice.cookie });
   assert.equal(served.status, 200);
   assert.equal(served.headers.get('content-type'), 'image/png');
   assert.equal(served.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(served.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual(served.buffer, PNG_1X1);
+  assert.equal((await api(app, uploaded.data.url)).status, 404);
+  assert.equal((await api(app, uploaded.data.url, { cookie: bob.cookie })).status, 404);
   assert.equal((await api(app, '/uploads/missing.png')).status, 404);
 
   const missingFileField = new FormData();
@@ -286,6 +290,53 @@ test('上传接口校验登录、MIME、文件签名、大小并可通过静态�
   assert.equal(wrongType.status, 415);
   assert.equal((await api(app, '/api/uploads', { cookie: alice.cookie })).status, 405);
   assert.equal((await api(app, '/uploads/not-valid.txt')).status, 404);
+});
+
+test('上传图片按引用可见性授权：未引用/私密仅作者，公开引用后公开，删除后再收回', async (t) => {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const alice = await register(app, '10000033', '图片所有者');
+  const bob = await register(app, '10000034', '其他登录用户');
+
+  const privateUpload = await api(app, '/api/uploads', { method: 'POST', cookie: alice.cookie, body: pngForm() });
+  assert.equal(privateUpload.status, 201);
+  const privateUrl = privateUpload.data.url;
+  assert.equal((await api(app, privateUrl)).status, 404);
+  assert.equal((await api(app, privateUrl, { cookie: bob.cookie })).status, 404);
+  assert.equal((await api(app, privateUrl, { cookie: alice.cookie })).status, 200);
+
+  const privatePost = await publish(app, alice.cookie, {
+    content: '私密图片动态', imageUrls: [privateUrl], visibility: 'private',
+  });
+  assert.equal(privatePost.status, 201);
+  assert.equal((await api(app, `/api/posts/${privatePost.data.id}`)).status, 404);
+  assert.equal((await api(app, `/api/posts/${privatePost.data.id}`, { cookie: bob.cookie })).status, 404);
+  assert.equal((await api(app, privateUrl)).status, 404);
+  assert.equal((await api(app, privateUrl, { cookie: bob.cookie })).status, 404);
+  const ownerPrivateImage = await api(app, privateUrl, { cookie: alice.cookie });
+  assert.equal(ownerPrivateImage.status, 200);
+  assert.equal(ownerPrivateImage.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(ownerPrivateImage.buffer, PNG_1X1);
+
+  const publicUpload = await api(app, '/api/uploads', { method: 'POST', cookie: alice.cookie, body: pngForm() });
+  assert.equal((await api(app, publicUpload.data.url)).status, 404);
+  const publicPost = await publish(app, alice.cookie, {
+    content: '公开图片动态', imageUrls: [publicUpload.data.url],
+  });
+  assert.equal(publicPost.status, 201);
+  const publicImage = await api(app, publicUpload.data.url);
+  assert.equal(publicImage.status, 200);
+  assert.equal(publicImage.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  assert.equal((await api(app, publicUpload.data.url, { cookie: bob.cookie })).status, 200);
+  assert.equal((await api(app, privateUrl)).status, 404);
+
+  assert.equal((await api(app, `/api/posts/${publicPost.data.id}`, { method: 'DELETE', cookie: alice.cookie })).status, 200);
+  assert.equal((await api(app, publicUpload.data.url)).status, 404);
+  assert.equal((await api(app, publicUpload.data.url, { cookie: bob.cookie })).status, 404);
+  const ownerAfterDelete = await api(app, publicUpload.data.url, { cookie: alice.cookie });
+  assert.equal(ownerAfterDelete.status, 200);
+  assert.equal(ownerAfterDelete.headers.get('cache-control'), 'private, no-store');
+  assert.equal((await api(app, privateUrl, { cookie: alice.cookie })).status, 200);
 });
 
 test('点赞和取消点赞幂等，次数与 likedByMe 同步到列表和详情', async (t) => {
@@ -398,7 +449,8 @@ test('删除仅作者可用，外键级联清理图片、评论与点赞', async
 
   const secret = await publish(app, alice.cookie, { content: '私密动态', visibility: 'private' });
   assert.equal((await api(app, `/api/posts/${secret.data.id}`, { method: 'DELETE', cookie: bob.cookie })).status, 404);
-  assert.equal((await api(app, uploaded.data.url)).status, 200);
+  assert.equal((await api(app, uploaded.data.url)).status, 404);
+  assert.equal((await api(app, uploaded.data.url, { cookie: alice.cookie })).status, 200);
 });
 
 test('封禁后旧会话失去写入权限，公开内容仍可读', async (t) => {

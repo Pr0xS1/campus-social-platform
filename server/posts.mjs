@@ -502,8 +502,15 @@ export function createPosts(db, { uploadDir }) {
       const pathname = new URL(req.url, 'http://litchi.local').pathname;
       const match = pathname.match(/^\/uploads\/([0-9a-f-]+\.(?:jpg|png|webp|gif))$/i);
       if (!match) throw new HttpError(404, 'NOT_FOUND', '文件不存在');
-      const record = db.prepare('SELECT mime FROM uploads WHERE url=?').get(pathname);
+      const record = db.prepare('SELECT userId, mime FROM uploads WHERE url=?').get(pathname);
       if (!record) throw new HttpError(404, 'NOT_FOUND', '文件不存在');
+      const hasPublicReference = Boolean(db.prepare(`SELECT 1 FROM post_images pi
+        JOIN posts p ON p.id = pi.postId
+        WHERE pi.url=? AND p.visibility='public' LIMIT 1`).get(pathname));
+      const viewer = optionalUser(db, req);
+      if (!hasPublicReference && viewer?.id !== record.userId) {
+        throw new HttpError(404, 'NOT_FOUND', '文件不存在');
+      }
       let data;
       try {
         data = await readFile(join(uploadRoot, match[1]));
@@ -514,21 +521,21 @@ export function createPosts(db, { uploadDir }) {
       res.writeHead(200, {
         'Content-Type': record.mime || MIME_BY_EXTENSION['.' + match[1].split('.').pop().toLowerCase()],
         'Content-Length': data.length,
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Cache-Control': hasPublicReference ? 'public, max-age=31536000, immutable' : 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
       });
       res.end(data);
     } catch (error) {
       if (error instanceof HttpError && error.status === 404) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end('Not found');
         return;
       }
       if (error instanceof HttpError && error.status === 405) {
-        res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', Allow: 'GET' }).end('Method not allowed');
+        res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', Allow: 'GET', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end('Method not allowed');
         return;
       }
       console.error(error);
-      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Server error');
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end('Server error');
       else res.end();
     }
   }

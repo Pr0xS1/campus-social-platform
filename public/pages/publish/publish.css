@@ -159,6 +159,37 @@
 .image-hint { margin-top: 10px; color: #9898a0; font-size: 12px; }
 .image-error { min-height: 0; margin-top: 4px; }
 .image-error:empty { display: none; }
+.image-link-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f1f3;
+}
+.image-link-row { display: flex; gap: 8px; min-width: 0; }
+.image-link-row .text-input {
+  flex: 1 1 auto;
+  height: 42px;
+  border-color: transparent;
+  border-radius: 12px;
+  background: #f6f6f8;
+  font-size: 14px;
+}
+.image-link-row .text-input::placeholder { color: #a1a1a8; }
+.image-link-row .text-input:focus {
+  border-color: #ffb5c2;
+  outline: 2px solid #ffe1e7;
+  outline-offset: 0;
+  background: #fff;
+}
+.image-url-add {
+  flex: 0 0 auto;
+  min-height: 42px;
+  padding-inline: 14px;
+  border-radius: 12px;
+  background: #f6f6f8;
+  color: #5e5e67;
+  font-size: 13px;
+}
+.image-url-add:hover:not(:disabled) { background: #efeff2; }
 
 .compose-text { padding-top: 16px; }
 .composer-head {
@@ -309,6 +340,7 @@
   .image-grid { gap: 7px; }
   .image-tile, .image-picker { border-radius: 11px; }
   .image-remove { top: 5px; right: 5px; width: 26px; height: 26px; font-size: 18px; }
+  .image-link-row .text-input { font-size: 16px; }
   .visibility-options { gap: 7px; }
   .visibility-option { padding: 10px 8px; gap: 6px; }
   .visibility-option small { font-size: 10.5px; }
@@ -317,4 +349,5 @@
 @media (max-width: 350px) {
   .visibility-option small { display: none; }
   .image-add-label { font-size: 11.5px; }
+  .image-url-add { padding-inline: 11px; }
 }

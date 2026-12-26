@@ -1,6 +1,7 @@
 import { getCurrentUser } from '../../services/sessionService.js';
 import {
   POST_LIMITS,
+  isValidImageLink,
   publishPost,
   uploadImages,
 } from '../../services/postService.js';
@@ -47,8 +48,16 @@ function createForm(viewer) {
           <span class="image-add-label">添加图片</span>
         </label>
       </div>
-      <p class="form-hint image-hint">支持 JPEG、PNG、WebP、GIF，单张不超过 5 MB。</p>
+      <p class="form-hint image-hint">支持 JPEG、PNG、WebP、GIF，单张不超过 5 MB；图片链接只接受 http 或 https。</p>
       <p id="image-error" class="form-error image-error" role="alert"></p>
+      <div class="image-link-box">
+        <label class="visually-hidden" for="image-url">图片链接</label>
+        <div class="image-link-row">
+          <input id="image-url" class="text-input" type="url" inputmode="url"
+            autocomplete="off" placeholder="或粘贴图片链接 http(s)://…">
+          <button id="add-image-url" class="button image-url-add" type="button" disabled>添加链接</button>
+        </div>
+      </div>
     </section>
 
     <section class="compose-card compose-text" aria-labelledby="publish-text-title">
@@ -110,6 +119,8 @@ export async function publishPage() {
   const contentCounter = form.querySelector('#content-counter');
   const fileInput = form.querySelector('#publish-files');
   const filePicker = form.querySelector('.image-picker');
+  const urlInput = form.querySelector('#image-url');
+  const addUrlButton = form.querySelector('#add-image-url');
   const imageError = form.querySelector('#image-error');
   const imagePreview = form.querySelector('#image-preview');
   const imageCount = form.querySelector('#image-count');
@@ -153,6 +164,11 @@ export async function publishPage() {
       imagePreview.append(tile);
     });
     if (!atLimit) imagePreview.append(filePicker);
+    updateUrlButton();
+  }
+
+  function updateUrlButton() {
+    addUrlButton.disabled = urlInput.value.trim() === '' || images.length >= POST_LIMITS.maxImages;
   }
 
   function updateCounter() {
@@ -163,6 +179,10 @@ export async function publishPage() {
   contentInput.addEventListener('input', () => {
     publishError.textContent = '';
     updateCounter();
+  });
+  urlInput.addEventListener('input', () => {
+    setImageError();
+    updateUrlButton();
   });
 
   fileInput.addEventListener('change', async () => {
@@ -184,6 +204,40 @@ export async function publishPage() {
     } finally {
       fileInput.value = '';
     }
+  });
+
+  function addImageFromUrl() {
+    setImageError();
+    const value = urlInput.value.trim();
+    if (!value) {
+      setImageError('请先输入图片链接');
+      urlInput.focus();
+      return;
+    }
+    if (!isValidImageLink(value)) {
+      setImageError('图片链接只接受有效的 http 或 https 地址');
+      urlInput.focus();
+      return;
+    }
+    if (images.length >= POST_LIMITS.maxImages) {
+      setImageError(`最多添加 ${POST_LIMITS.maxImages} 张图片`);
+      return;
+    }
+    if (images.some((image) => image.url === value)) {
+      setImageError('这张图片已经在待发布列表中了');
+      return;
+    }
+    images.push({ url: value });
+    urlInput.value = '';
+    renderImages();
+    urlInput.focus();
+  }
+
+  addUrlButton.addEventListener('click', addImageFromUrl);
+  urlInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    addImageFromUrl();
   });
 
   form.addEventListener('submit', async (event) => {

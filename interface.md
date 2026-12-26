@@ -27,7 +27,7 @@ B 的登录、注册、找回、编辑、管理入口分别为 `#/login`、`#/re
 | 公开资料 | `GET /users/:id` | 返回公开资料和账号 ID | B |
 | 管理账号 | `GET /admin/users`、`PATCH /admin/users/:id/status`、`POST /admin/users/:id/reset-profile` | 管理员通过 `POST /admin/users/:id/reset-code` 签发验证码。查看账号、封禁和恢复，重置头像、昵称、简介和兴趣为默认值 | B |
 | 查看动态流和作者动态 | `GET /posts?scope=all`、`GET /posts?authorId=&cursor=&limit=` | 倒序返回可见动态，`limit` 默认 20、最大 50。作者本人查询自己的历史可包含仅自己可见的动态 | C |
-| 上传与发布 | `POST /uploads`、`POST /posts` | 上传用 `multipart/form-data`，字段名 `image`，限单张 JPEG/PNG/WebP/GIF 且不超过 5 MB，返回同源相对 `url`。发布用 `content`（≤2000 字）、`imageUrls`（≤9 个）、`visibility`；本地地址须为当前用户上传 | C |
+| 上传与发布 | `POST /uploads`、`POST /posts` | 上传用 `multipart/form-data`，字段名 `image`，限单张 JPEG/PNG/WebP/GIF 且不超过 5 MB，返回同源相对 `url`。发布用 `content`（≤2000 字）、`imageUrls`（≤9 个）、`visibility`；本地地址须为当前用户上传，外链只接受 `http/https`；发布页同时支持本地选图和粘贴图片链接 | C |
 | 动态详情、删除 | `GET /posts/:id`、`DELETE /posts/:id` | 详情含时间、点赞数与评论列表，删除限作者 | C |
 | 点赞、取消点赞、评论 | `PUT /posts/:id/like`、`DELETE /posts/:id/like`、`POST /posts/:id/comments` | 点赞操作返回 `likedByMe` 和 `likeCount`。评论请求含 `content` | C |
 | 我的评论、我的点赞 | `GET /me/comments`、`GET /me/likes` | 需要登录，分页返回当前用户自己的评论（含原动态预览）和点赞过的动态，供个人主页“评论 / 点赞”分栏使用 | C |
@@ -43,4 +43,4 @@ B 的登录、注册、找回、编辑、管理入口分别为 `#/login`、`#/re
 - 数据表至少包含用户、会话、动态、图片、评论、点赞和关注。学号唯一，点赞和关注分别按用户与目标组合去重。
 - 使用服务端会话与 HttpOnly Cookie。记住我延长会话有效期，服务端校验访问权限和封禁状态，封禁后使现有会话失效。密码保存哈希。公开响应省略学号和凭据。
 - 游客可读取公开首页及动态详情。登录且未封禁的学生可互动。动态删除由服务端确认作者，管理接口由服务端确认管理员角色。
-- 本地图片限制类型、内容签名和大小，接口层的图片外链只接受 `http` 和 `https`；当前发布页只提供本地选图。动态文本与评论以纯文本展示。联调数据使用虚构学号和演示素材。
+- 本地图片限制类型、内容签名和大小，图片外链只接受 `http` 和 `https`。本地上传文件按引用授权：被公开动态引用后任何人可读；仅被私密动态引用或尚未发布时仅上传者本人可读，其他访问按不存在处理。外链图片由第三方托管，无法由本项目控制其访问权限。动态文本与评论以纯文本展示。联调数据使用虚构学号和演示素材。

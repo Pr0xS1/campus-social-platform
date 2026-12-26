@@ -82,7 +82,7 @@ try { npm run preview } finally { Remove-Item Env:ADMIN_PASSWORD }
 | `post_images` | `id INTEGER` 自增；`postId` 外键→posts(id) 级联删除；`url` 保存相对/绝对图片地址；`position` 从 0 开始的顺序，`UNIQUE(postId,position)` |
 | `comments` | `id TEXT` 主键 UUID；`postId` 外键→posts(id) 级联删除；`authorId` 外键→users(id)；`content`；`createdAt`；索引 `(postId,createdAt,id)`，个人主页评论查询使用 `(authorId,createdAt DESC,id DESC)` |
 | `likes` | 复合主键 `(postId,userId)`，两列分别外键→posts/users 并级联删除，`createdAt` 记录点赞时间。复合主键保证一人一帖最多一条赞；索引 `(userId,createdAt DESC,postId DESC)` 支持按点赞时间读取“我的点赞” |
-| `uploads` | `id` 主键 UUID；`userId` 外键→users(id)；`url` 唯一；`mime`；`size`；`createdAt`。用于记录上传归属、供 `/uploads/<uuid>.<ext>` 读取并阻止引用他人的上传 |
+| `uploads` | `id` 主键 UUID；`userId` 外键→users(id)；`url` 唯一；`mime`；`size`；`createdAt`。用于记录上传归属、供 `/uploads/<uuid>.<ext>` 做读取授权并阻止引用他人的上传；服务端根据是否存在公开动态引用决定图片是否公开 |
 
 说明：
 

@@ -121,7 +121,7 @@ npm run preview
 
 **uploads**
 
-记录已上传文件，`id`、`userId`、`url`（唯一）、`mime`、`size`、`createdAt`。发布时若图片地址以 `/uploads/` 开头，必须是当前用户自己上传且登记在 `uploads` 中的地址，不能借用他人的上传结果或任意拼接路径。删除动态不会删除已上传文件，因为同一上传地址可能被再次引用；课程演示环境不自动清理孤儿文件。
+记录已上传文件，`id`、`userId`、`url`（唯一）、`mime`、`size`、`createdAt`。发布时若图片地址以 `/uploads/` 开头，必须是当前用户自己上传且登记在 `uploads` 中的地址，不能借用他人的上传结果或任意拼接路径。删除动态不会删除已上传文件，因为同一上传地址可能被再次引用；课程演示环境不自动清理孤儿文件。图片的读取权限由 `uploads.userId` 和 `post_images` 中是否存在引用它的 `visibility='public'` 动态共同决定，详见 5.8。
 
 ### 3.3 排序与时间
 
@@ -222,7 +222,8 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 4. 拒绝 SVG、HTML、文本伪装成图片等；
 5. 固定白名单扩展名和 `Content-Type`，响应带 `X-Content-Type-Options: nosniff`；
 6. 上传目录不在 `public/` 内，不经受静态目录遍历，只按精确 `uploads.url` 和文件名校验读取；
-7. 上传成功后才把 URL 归属写入 `uploads` 表，发布时再次校验归属。
+7. 上传成功后才把 URL 归属写入 `uploads` 表，发布时再次校验归属；
+8. 未发布或仅被私密动态引用的文件只对上传者本人可读；权限不满足按 404 隐藏，且响应禁止公共缓存。
 
 ### 5.2 发布动态
 
@@ -241,7 +242,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 - `content`：字符串，去除首尾空白后不超过 2000 字符。
 - `imageUrls`：数组，最多 9 个，按数组顺序保存。
   - `/uploads/...` 必须是当前用户自己上传的地址；
-  - 也接受 `http` 或 `https` 图片外链（API 能力，当前发布页按产品要求只提供本地选图）。
+  - 也接受 `http` 或 `https` 图片外链，发布页的“粘贴图片链接”输入框可直接添加；同一动态可混用本地上传与外链。
 - `visibility`：`public` 或 `private`；`private` 只出现在作者本人的列表与详情中。
 - `content` 与 `imageUrls` 至少一个非空。
 - 成功 `201`，`data` 为创建后的完整 PostDetail（`comments: []`、计数为 0、`likedByMe:false`），前端直接使用返回的 `id` 进入详情。
@@ -328,12 +329,17 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 
 ### 5.8 读取上传图片
 
-`GET /uploads/<uuid>.<jpg|png|webp|gif>`，公开可读。
+`GET /uploads/<uuid>.<jpg|png|webp|gif>`，按引用可见性授权。
 
 - 只允许 GET；文件名由服务端上传时生成。
-- 数据库存在 `uploads.url` 且磁盘文件存在才返回 200；
-- 返回正确的图片 `Content-Type`、`Cache-Control: public, max-age=31536000, immutable` 和 `X-Content-Type-Options: nosniff`；
-- 其余返回 404 或 405。
+- 必须存在 `uploads` 记录和磁盘文件，并且满足以下任一条件才返回 200：
+  1. 存在任意一条 **公开动态** 的 `post_images` 引用了该 URL（此时图片已是公开内容）；
+  2. 请求携带有效登录会话，且当前登录者的 `users.id` 等于 `uploads.userId`（上传者本人）。
+- 其他情况一律返回 `404 Not Found`，不区分“不存在”“未发布”“仅自己可见”或“属于别人”，避免泄露文件是否存在。封禁或会话过期后上传者也无法读取仅自己的图片。
+- 被公开动态引用的响应：`Cache-Control: public, max-age=31536000, immutable`，可以共享缓存。
+- 仅上传者可见的响应（包括已上传但尚未发布、仅被私密动态引用、公开动态删除后不再有公开引用）：`Cache-Control: private, no-store`，不写入浏览器/代理共享缓存。404 等错误响应也带 `Cache-Control: no-store`。
+- 所有成功响应带正确的图片 `Content-Type` 和 `X-Content-Type-Options: nosniff`；其他方法返回 405。
+- 若同一上传 URL 同时被公开与私密动态引用，以公开引用为准（文件已经是公开内容）。外链图片由第三方托管，不受本服务读取授权控制；需要保密应使用本地上传。
 
 ### 5.9 我的评论
 
@@ -394,6 +400,8 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 | 删除自己的动态 | 401 | 不可删除他人 | 可以 | 401 |
 | 删除他人公开动态 | 401 | 403 | — | 401 |
 | 删除他人私密动态 | 404 | 404 | — | 404 |
+| 读取未发布 / 仅私密引用的上传图片 | 404 | 非上传者 404 | 上传者 200 | 404 |
+| 读取被公开动态引用的上传图片 | 200 | 200 | 200 | 200 |
 | 我的评论 / 我的点赞 | 401 | 仅返回本人记录 | 仅返回本人记录 | 401 |
 
 管理员同样受账号封禁和会话规则约束；管理员不因角色而自动获得删除他人动态的权限。当前封禁只让账号失去写入与登录能力，已发布的公开动态仍可被游客读取；若课程要求封禁同时隐藏内容，需要另加管理员内容治理规则。
@@ -406,13 +414,13 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 - `getPostsByAuthor(id)` → `GET /api/posts?authorId=...`，供个人主页和关注页复用。
 - `getPostDetail(id)` → `GET /api/posts/:id`，404 转为 `null` 供页面显示“动态不存在或不可见”。
 - `publishPost(draft)`、`deletePost`、`likePost`、`unlikePost`、`addComment` 全部使用对应真实 API。
-- `uploadImages(files)` → 逐个文件 `POST /api/uploads`，返回真实 `/uploads/...` 预览地址；发布页取消选择时不再调用 `URL.revokeObjectURL`。
+- `uploadImages(files)` → 逐个文件 `POST /api/uploads`，返回真实 `/uploads/...` 预览地址；发布页取消选择时不再调用 `URL.revokeObjectURL`。上传后的预览请求由登录 Cookie 授权给上传者本人。
 - `getMyComments()` → `GET /api/me/comments`，读取自己的评论及原动态预览；`getMyLikedPosts()` → `GET /api/me/likes`，读取点赞过的动态卡片。
 - 错误统一转成 `ApiError`，保留服务端 `code/message/status`。
 
 其他页面：
 
-- 发布页在选择本地文件后立即上传，显示真实上传地址的预览；最终提交只发送该地址，不再发送数据 URL 或 blob URL。按产品要求，发布页已移除图片链接输入，但 API 仍保留对 `http/https` 外链的校验能力。
+- 发布页既可选择本地文件（立即上传并显示真实 `/uploads/...` 预览），也可在“粘贴图片链接”输入框中添加 `http/https` 图片外链，两种方式可以同时使用；前端与后端都会拒绝非 http/https 链接、重复链接和超过 9 张的混合图片数量。最终提交只发送 `/uploads/...` 相对地址或外链，不再发送数据 URL 或 blob URL。
 - 个人主页（`public/pages/account/account.js`、`account.css`）新增“动态 / 评论 / 点赞”三个分栏，路由分别是 `#/profile`、`#/profile/comments`、`#/profile/likes`；三个子页保留账号头部和登录保护。
   - 动态页用 `getPostsByAuthor(user.id)`，评论页用 `getMyComments()`，点赞页用 `getMyLikedPosts()` 并复用 `renderPosts()` 的两列笔记卡片。
   - 评论页每条先显示自己的头像、昵称、评论正文和时间，再显示来源动态预览（首图或渐变小封面、原动态标题、作者），点击进入 `#/post?id=...`。
@@ -429,12 +437,12 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 npm test
 ```
 
-当前共 18 项 Node 测试，覆盖：
+当前共 19 项 Node 测试，覆盖：
 
 - B 原有账号、会话、封禁、密码重置；
 - 动态发布、校验、公开/私密可见、作者筛选、详情；
 - 游标分页（翻页中插入新动态）与非法参数；
-- 上传认证、字段数量、MIME/魔数一致性、大小、静态读取；
+- 上传认证、字段数量、MIME/魔数一致性、大小，以及上传文件“未引用仅上传者 / 私密引用仍仅上传者 / 公开引用后公开 / 删除公开动态后收回”的访问控制与缓存头；
 - 点赞/取消幂等与列表/详情同步；
 - 评论校验、顺序、计数；
 - 删除权限、数据库级联清理；
@@ -443,7 +451,7 @@ npm test
 - “我的评论”按本人过滤、带原动态预览、含本人私密动态评论和游标分页；“我的点赞”按点赞时间排序、只返回本人记录、取消后移除；
 - 演示种子、客户端表单校验、时间与笔记内容工具。
 
-另外使用无界面 Edge 对真实运行的 `server/dev.mjs` 做过端到端冒烟：游客首页、详情/登录提示、演示账号登录、点赞和评论后整页刷新仍存在、关注页、个人主页、本地图片上传、发布后跳转详情、刷新后仍在首页、作者删除后刷新消失，全部通过。
+另外使用无界面 Edge 对真实运行的 `server/dev.mjs` 做过端到端冒烟：游客首页、详情/登录提示、演示账号登录、点赞和评论后整页刷新仍存在、关注页、个人主页、本地图片上传、图片链接及两者混用发布后跳转详情、私密上传图片对游客和其他登录用户返回 404、刷新后仍在首页、作者删除后刷新消失，全部通过。
 
 个人主页分栏另行验证：访客访问子页跳登录、桌面/390px 手机分栏显示、评论卡片与原动态预览跳转、点赞网格与主页一致、取消点赞即时移除并刷新持久化、在动态页点赞后“点赞”数量与子页同步、全新账号三个空状态。预览截图在本地被忽略的 `submission/note-ui-preview/profile-*.png`。
 
@@ -461,5 +469,5 @@ npm test
 - **重置本地演示环境**：只在确认不需要原数据时，停止服务后删除本地测试库和 `uploads/`，再重新建库/种子；不要对真实数据这样做。
 - **单机范围**：当前 SQLite + 本地上传目录是单主机共享方案，适合课程局域网联调；不是多机部署架构。
 - **未实现**：关注/粉丝接口、他人主页（A）；动态编辑；上传文件自动清理/定时清理；视频上传与播放；图片内容解码级病毒扫描或限速。图片仅做魔数与 MIME 校验，不校验完整解码结构。
-- **外链图片**：服务端只校验 `http/https` 语法和长度，不代服务器抓取；浏览器显示外链可能受对方站点防盗链或网络影响。当前发布 UI 不提供外链输入。
+- **外链图片**：服务端只校验 `http/https` 语法和长度，不代服务器抓取、转存或代理，因此外链图片的访问控制由第三方站点决定；需要保证私密性的图片应使用本地上传。浏览器显示外链可能受对方站点防盗链、CORS/CSP 或网络影响；发布页已提供链接输入并与本地上传混用。
 - **演示账号**：`npm run seed:demo` 写入的密码只为本地演示，公开仓库中不要写入真实学号、真实密码或个人数据。
