@@ -131,8 +131,8 @@ export function listComments(postId) {
     .map((comment) => ({ ...comment, author: cloneUser(comment.author) }));
 }
 
-export function insertPost({ authorId, content, imageUrls, visibility }) {
-  const author = following.find((user) => user.id === authorId);
+export function insertPost({ authorId, content, imageUrls, visibility, viewer }) {
+  const author = viewer ?? following.find((user) => user.id === authorId);
   if (!author) throw new ApiError('UNAUTHORIZED', '请先登录', 401);
   const id = `post-${String(state.nextPostNumber++).padStart(3, '0')}`;
   const record = {
@@ -176,11 +176,11 @@ export function setPostLike(postId, viewerId, liked) {
   return { likedByMe: post.likedByUserIds.has(viewerId), likeCount: post.likeCount };
 }
 
-export function insertComment({ postId, authorId, content }) {
+export function insertComment({ postId, authorId, content, viewer }) {
   const post = findPostRecord(postId);
   if (authorId == null) throw new ApiError('UNAUTHORIZED', '请先登录后再评论', 401);
   if (!isVisible(post, authorId)) throw new ApiError('NOT_FOUND', '动态不存在或已被删除', 404);
-  const author = following.find((user) => user.id === authorId);
+  const author = viewer ?? following.find((user) => user.id === authorId);
   if (!author) throw new ApiError('UNAUTHORIZED', '请先登录后再评论', 401);
   const comment = {
     id: `comment-${String(state.nextCommentNumber++).padStart(3, '0')}`,
@@ -191,6 +191,12 @@ export function insertComment({ postId, authorId, content }) {
   };
   state.comments.push(comment);
   return { comment: { ...comment, author: cloneUser(comment.author) }, commentCount: countComments(post.id) };
+}
+
+export function updateAuthor(user) {
+  for (const item of [...state.posts, ...state.comments]) {
+    if (item.author.id === user.id) item.author = cloneUser(user);
+  }
 }
 
 export function resetMockStore() {

@@ -6,6 +6,7 @@
   "description": "Litchi 校园生活交友平台",
   "scripts": {
     "preview": "node server/dev.mjs",
+    "preview:lan": "node server/dev.mjs --lan",
     "test": "node --test --test-isolation=none"
   }
 }

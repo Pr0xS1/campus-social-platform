@@ -108,7 +108,7 @@ export async function getPostDetail(postId) {
 export async function publishPost(draft) {
   const viewer = await requireViewer('请先登录后再发布动态');
   const normalized = normalizePostDraft(draft);
-  return insertPost({ authorId: viewer.id, ...normalized });
+  return insertPost({ authorId: viewer.id, viewer, ...normalized });
 }
 
 export async function deletePost(postId) {
@@ -137,7 +137,7 @@ export async function addComment(postId, rawContent) {
   if (content.length > POST_LIMITS.commentMaxLength) {
     throw new ApiError('VALIDATION_ERROR', `评论不能超过 ${POST_LIMITS.commentMaxLength} 字`);
   }
-  return insertComment({ postId, authorId: viewer.id, content });
+  return insertComment({ postId, authorId: viewer.id, viewer, content });
 }
 
 // 模拟上传只生成当前页面有效的临时预览地址，并不是真实文件上传。
