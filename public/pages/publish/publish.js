@@ -145,8 +145,7 @@ export async function publishPage() {
       remove.setAttribute('aria-label', `移除第 ${index + 1} 张图片`);
       remove.textContent = '×';
       remove.addEventListener('click', () => {
-        const [removed] = images.splice(index, 1);
-        if (removed.source === 'local') URL.revokeObjectURL(removed.url);
+        images.splice(index, 1);
         setImageError();
         renderImages();
       });
@@ -178,7 +177,7 @@ export async function publishPage() {
     }
     try {
       const urls = await uploadImages(files);
-      files.forEach((file, index) => images.push({ url: urls[index], source: 'local', name: file.name }));
+      files.forEach((file, index) => images.push({ url: urls[index], name: file.name }));
       renderImages();
     } catch (error) {
       setImageError(error?.message || '图片选择失败，请重新选择');

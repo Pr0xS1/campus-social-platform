@@ -1,11 +1,12 @@
-import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID, createHash, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { readFileSync } from 'node:fs';
+import { openDatabase } from './database.mjs';
+import { sessionTokenHash, sessionUser } from './auth.mjs';
 
 const derive = promisify(scrypt);
 const digest = value => createHash('sha256').update(value).digest('hex');
 const defaultAvatar = '/logo/litchi.svg';
+const demoAvatars = new Set([defaultAvatar, '/mock/media/aju.svg', '/mock/media/linxia.svg']);
 const day = 86400000;
 
 function requireValue(ok, message, status = 400) {
@@ -25,7 +26,7 @@ function profile(data) {
   requireValue(typeof bio === 'string' && bio.length <= 160, '简介最多 160 字');
   requireValue(Array.isArray(interests) && interests.length <= 8 &&
     interests.every(tag => typeof tag === 'string' && tag.trim() && tag.length <= 16), '最多 8 个兴趣，每个限 16 字');
-  requireValue(avatarUrl === defaultAvatar || (typeof avatarUrl === 'string' &&
+  requireValue(demoAvatars.has(avatarUrl) || (typeof avatarUrl === 'string' &&
     avatarUrl.length < 150000 && /^data:image\/jpeg;base64,[a-z0-9+/]+=*$/i.test(avatarUrl)), '请重新选择头像');
   return [nickname.trim(), bio.trim(), JSON.stringify([...new Set(interests.map(tag => tag.trim()))]), avatarUrl];
 }
@@ -51,8 +52,7 @@ async function readBody(req) {
 }
 
 export async function createAccounts(filename, adminPassword) {
-  const db = new DatabaseSync(filename);
-  db.exec(readFileSync(new URL('../database/schema.sql', import.meta.url), 'utf8'));
+  const db = typeof filename === 'string' || filename instanceof URL ? openDatabase(filename) : filename;
   const byId = db.prepare('SELECT * FROM users WHERE id=?');
   const byNumber = db.prepare('SELECT * FROM users WHERE studentId=?');
   if (adminPassword && !byNumber.get('admin')) {
@@ -79,13 +79,12 @@ export async function createAccounts(filename, adminPassword) {
     const path = req.url.split('?')[0].slice(4);
     const key = req.method + ' ' + path;
     const data = req.method === 'GET' ? {} : await readBody(req);
-    const token = digest(req.headers.cookie?.match(/(?:^|;\s*)sid=([a-f0-9]{64})/)?.[1] || '');
-    const me = db.prepare(`SELECT users.* FROM users JOIN sessions ON users.id=sessions.userId
-      WHERE tokenHash=? AND expires>? AND banned=0`).get(token, Date.now());
+    const tokenHash = sessionTokenHash(req);
+    const me = sessionUser(db, tokenHash);
     const { studentId, password } = data;
     if (key === 'GET /auth/me') return me ? view(me) : null;
     if (key === 'POST /auth/logout') {
-      db.prepare('DELETE FROM sessions WHERE tokenHash=?').run(token);
+      db.prepare('DELETE FROM sessions WHERE tokenHash=?').run(tokenHash);
       res.setHeader('Set-Cookie', 'sid=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');
       return null;
     }
@@ -158,6 +157,7 @@ export async function createAccounts(filename, adminPassword) {
   return async (req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     try {
       const data = await route(req, res);
       res.end(JSON.stringify({ data }));
