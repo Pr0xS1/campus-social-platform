@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS comments (
   createdAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS comments_post_created ON comments(postId, createdAt, id);
+CREATE INDEX IF NOT EXISTS comments_author_created ON comments(authorId, createdAt DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS likes (
   postId TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS likes (
   PRIMARY KEY(postId, userId)
 );
 CREATE INDEX IF NOT EXISTS likes_user ON likes(userId);
+CREATE INDEX IF NOT EXISTS likes_user_created ON likes(userId, createdAt DESC, postId DESC);
 
 CREATE TABLE IF NOT EXISTS uploads (
   id TEXT PRIMARY KEY NOT NULL,

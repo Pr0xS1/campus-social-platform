@@ -1,7 +1,9 @@
 import { accountRequest, getCurrentUser } from '../../services/sessionService.js';
-import { getPostsByAuthor } from '../../services/postService.js';
+import { getMyComments, getMyLikedPosts, getPostsByAuthor } from '../../services/postService.js';
 import { renderPosts } from '../../components/post-card/post-card.js';
 import { showToast } from '../../components/toast/toast.js';
+import { getNoteTheme, getNoteTitle } from '../../utils/note.js';
+import { formatDateTime, formatRelativeTime, toDateTimeAttribute } from '../../utils/time.js';
 
 const titles = { login: '登录 Litchi', register: '创建账号', forgot: '找回密码', settings: '编辑资料', admin: '账号管理' };
 const logo = '/logo/litchi.svg';
@@ -134,8 +136,157 @@ function accountForm(mode, user) {
   return page;
 }
 
-async function profilePage(user) {
+function createProfileTabs(activeTab, counts) {
+  const tabs = [
+    ['notes', '动态', counts.notes, '#/profile'],
+    ['comments', '评论', counts.comments, '#/profile/comments'],
+    ['likes', '点赞', counts.likes, '#/profile/likes'],
+  ];
+  const nav = document.createElement('nav');
+  nav.className = 'profile-tabs';
+  nav.setAttribute('aria-label', '我的动态分类');
+  for (const [key, label, count, href] of tabs) {
+    const link = document.createElement('a');
+    link.className = 'profile-tab';
+    link.href = href;
+    if (key === activeTab) link.setAttribute('aria-current', 'page');
+    const title = document.createElement('span');
+    title.className = 'profile-tab-label';
+    title.textContent = label;
+    const badge = document.createElement('span');
+    badge.className = 'profile-tab-count';
+    badge.dataset.tabCount = key;
+    badge.textContent = String(count);
+    link.append(title, badge);
+    nav.append(link);
+  }
+  return nav;
+}
+
+function createProfileEmpty({ icon, title, description, href, action, primary = false }) {
+  const empty = document.createElement('div');
+  empty.className = 'profile-empty';
+  const image = document.createElement('img');
+  image.src = icon;
+  image.alt = '';
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  const text = document.createElement('p');
+  text.textContent = description;
+  const link = document.createElement('a');
+  link.href = href;
+  link.className = primary ? 'button button--primary' : 'button button--secondary';
+  link.textContent = action;
+  empty.append(image, heading, text, link);
+  return empty;
+}
+
+function createProfileCommentCard(comment, user) {
+  const post = comment.post;
+  const card = document.createElement('article');
+  card.className = 'profile-comment-card';
+
+  const header = document.createElement('header');
+  header.className = 'profile-comment-head';
+  const avatar = document.createElement('img');
+  avatar.className = 'profile-comment-avatar';
+  avatar.src = user.avatarUrl;
+  avatar.alt = '';
+  const name = document.createElement('strong');
+  name.className = 'profile-comment-name';
+  name.textContent = user.nickname;
+  const time = document.createElement('time');
+  time.className = 'profile-comment-time';
+  const attribute = toDateTimeAttribute(comment.createdAt);
+  if (attribute) time.dateTime = attribute;
+  time.textContent = formatRelativeTime(comment.createdAt);
+  time.title = formatDateTime(comment.createdAt);
+  header.append(avatar, name, time);
+
+  const content = document.createElement('p');
+  content.className = 'profile-comment-text';
+  content.textContent = comment.content;
+
+  const preview = document.createElement('a');
+  preview.className = 'profile-comment-post';
+  preview.href = '#/post?id=' + encodeURIComponent(post.id);
+  let thumbnail;
+  if (post.imageUrls?.length) {
+    thumbnail = document.createElement('img');
+    thumbnail.className = 'profile-comment-thumb';
+    thumbnail.src = post.imageUrls[0];
+    thumbnail.alt = '';
+    thumbnail.loading = 'lazy';
+  } else {
+    thumbnail = document.createElement('span');
+    thumbnail.className = 'profile-comment-thumb profile-comment-thumb--text note-cover--' + getNoteTheme(post.id);
+    thumbnail.textContent = '“';
+    thumbnail.setAttribute('aria-hidden', 'true');
+  }
+  const info = document.createElement('span');
+  info.className = 'profile-comment-post-info';
+  const label = document.createElement('span');
+  label.className = 'profile-comment-post-label';
+  label.textContent = `来自 ${post.author?.nickname ?? '同学'} 的动态`;
+  const title = document.createElement('strong');
+  title.className = 'profile-comment-post-title';
+  title.textContent = getNoteTitle(post.content) || '图片动态';
+  info.append(label, title);
+  preview.append(thumbnail, info);
+
+  card.append(header, content, preview);
+  return card;
+}
+
+function renderProfileComments(comments, user) {
+  if (!comments.length) {
+    return createProfileEmpty({
+      icon: '/logo/comment.svg',
+      title: '还没有发表过评论',
+      description: '打开一条感兴趣的动态，在详情页留下你的第一条评论吧。',
+      href: '#/home',
+      action: '去首页逛逛',
+    });
+  }
+  const list = document.createElement('section');
+  list.className = 'profile-comments';
+  list.setAttribute('aria-label', '我的评论');
+  list.append(...comments.map((comment) => createProfileCommentCard(comment, user)));
+  return list;
+}
+
+function profileEmptyFor(tab) {
+  if (tab === 'comments') {
+    return createProfileEmpty({
+      icon: '/logo/comment.svg',
+      title: '还没有发表过评论',
+      description: '打开一条感兴趣的动态，在详情页留下你的第一条评论吧。',
+      href: '#/home',
+      action: '去首页逛逛',
+    });
+  }
+  if (tab === 'likes') {
+    return createProfileEmpty({
+      icon: '/logo/like.svg',
+      title: '还没有点赞过动态',
+      description: '遇到喜欢的校园瞬间，就为它点亮一颗小爱心吧。',
+      href: '#/home',
+      action: '去首页逛逛',
+    });
+  }
+  return createProfileEmpty({
+    icon: '/logo/publish.svg',
+    title: '还没有发布动态',
+    description: '把此刻的校园生活记录下来，发布你的第一条图文笔记吧。',
+    href: '#/publish',
+    action: '发布第一条动态',
+    primary: true,
+  });
+}
+
+async function profilePage(user, activeTab = 'notes') {
   const page = shell('个人主页', 'home');
+  page.classList.add('account-profile');
   const info = document.createElement('div');
   info.className = 'account-info';
   info.innerHTML = `<div class="account-row"><img alt="头像"><a class="button button--secondary" href="#/settings">编辑资料</a>
@@ -155,11 +306,49 @@ async function profilePage(user) {
     } catch (ex) { showToast(ex.message); }
   };
   if (user.role === 'admin') info.insertAdjacentHTML('beforeend', '<a class="manage" href="#/admin">管理学生账号 ›</a>');
-  const posts = await getPostsByAuthor(user.id);
-  const heading = document.createElement('h3');
-  heading.textContent = '我的动态 · ' + posts.length;
-  page.append(info, heading, renderPosts(posts, { emptyMessage: '还没有动态' }));
-  if (!posts.length) page.insertAdjacentHTML('beforeend', '<a class="start-post button button--primary" href="#/publish">发布第一条动态</a>');
+  const [posts, comments, likedPosts] = await Promise.all([
+    getPostsByAuthor(user.id),
+    getMyComments(),
+    getMyLikedPosts(),
+  ]);
+  const tabs = createProfileTabs(activeTab, {
+    notes: posts.length,
+    comments: comments.length,
+    likes: likedPosts.length,
+  });
+  page.append(info, tabs);
+
+  if (activeTab === 'comments') {
+    page.append(renderProfileComments(comments, user));
+    return page;
+  }
+  if (activeTab === 'likes' && !likedPosts.length) {
+    page.append(profileEmptyFor('likes'));
+    return page;
+  }
+  if (activeTab === 'notes' && !posts.length) {
+    page.append(profileEmptyFor('notes'));
+    return page;
+  }
+
+  let likesTotal = likedPosts.length;
+  let feed = null;
+  function handleLikeChange({ post, liked }) {
+    likesTotal = Math.max(0, likesTotal + (liked ? 1 : -1));
+    const count = tabs.querySelector('[data-tab-count="likes"]');
+    if (count) count.textContent = String(likesTotal);
+    if (activeTab !== 'likes' || liked || !feed) return;
+    const card = [...feed.querySelectorAll('.note-card')].find((item) => item.dataset.postId === String(post.id));
+    card?.remove();
+    if (!feed.querySelector('.note-card')) {
+      const empty = profileEmptyFor('likes');
+      feed.replaceWith(empty);
+      feed = null;
+    }
+  }
+
+  feed = renderPosts(activeTab === 'notes' ? posts : likedPosts, { onLikeChange: handleLikeChange });
+  page.append(feed);
   return page;
 }
 
@@ -237,5 +426,6 @@ export async function accountPage(mode) {
   if (!user) return accountForm(mode);
   if (mode === 'admin' && user.role === 'admin') return adminPage();
   if (mode === 'settings') return accountForm(mode, user);
-  return profilePage(user);
+  const tab = { 'profile-comments': 'comments', 'profile-likes': 'likes' }[mode] ?? 'notes';
+  return profilePage(user, tab);
 }

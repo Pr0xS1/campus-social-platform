@@ -25,7 +25,7 @@ function createHeartIcon() {
   return svg;
 }
 
-export function createLikeButton(post, { variant = 'card' } = {}) {
+export function createLikeButton(post, { variant = 'card', onChange } = {}) {
   let liked = Boolean(post.likedByMe);
   let likeCount = Number(post.likeCount) || 0;
   const button = document.createElement('button');
@@ -54,6 +54,7 @@ export function createLikeButton(post, { variant = 'card' } = {}) {
       post.likedByMe = liked;
       post.likeCount = likeCount;
       paint();
+      onChange?.({ post, liked, likeCount });
     } catch (error) {
       const fallback = error?.code === 'UNAUTHORIZED' ? '请先登录后再点赞' : '点赞失败，请稍后重试';
       showToast(error?.code === 'NOT_FOUND' ? error.message : fallback, { type: 'error' });
@@ -163,7 +164,7 @@ function createCommentLink(post) {
   return link;
 }
 
-function createCardFooter(post) {
+function createCardFooter(post, onLikeChange) {
   const footer = document.createElement('footer');
   footer.className = 'note-footer';
 
@@ -190,12 +191,12 @@ function createCardFooter(post) {
 
   const actions = document.createElement('div');
   actions.className = 'note-actions';
-  actions.append(createCommentLink(post), createLikeButton(post));
+  actions.append(createCommentLink(post), createLikeButton(post, { onChange: onLikeChange }));
   footer.append(author, actions);
   return footer;
 }
 
-export function createPostCard(post) {
+export function createPostCard(post, { onLikeChange } = {}) {
   const card = document.createElement('article');
   card.className = 'note-card';
   if (post.id != null) card.dataset.postId = String(post.id);
@@ -217,7 +218,7 @@ export function createPostCard(post) {
   } else {
     card.append(createTextCover(post));
   }
-  card.append(createCardFooter(post));
+  card.append(createCardFooter(post, onLikeChange));
   return card;
 }
 
@@ -233,6 +234,6 @@ export function renderPosts(posts, options = {}) {
     return feed;
   }
   feed.className = 'note-grid';
-  feed.append(...posts.map((post) => createPostCard(post)));
+  feed.append(...posts.map((post) => createPostCard(post, options)));
   return feed;
 }

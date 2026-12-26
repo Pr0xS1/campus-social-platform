@@ -126,6 +126,14 @@ export async function getPostsByAuthor(authorId) {
   return requestAll(`/posts?authorId=${encodeURIComponent(authorId)}&limit=${POST_LIMITS.maxPageSize}`);
 }
 
+export async function getMyComments() {
+  return requestAll(`/me/comments?limit=${POST_LIMITS.maxPageSize}`);
+}
+
+export async function getMyLikedPosts() {
+  return requestAll(`/me/likes?limit=${POST_LIMITS.maxPageSize}`);
+}
+
 export async function getPostDetail(postId) {
   try {
     return await request(`/posts/${encodeURIComponent(postId)}`);

@@ -6,7 +6,8 @@ export function createApp({ accounts, posts }) {
     const path = req.url.split('?')[0];
     if (path.startsWith('/uploads/')) return posts.serveUpload(req, res);
     if (path.startsWith('/api/')) {
-      if (path === '/api/uploads' || path === '/api/posts' || path.startsWith('/api/posts/')) {
+      if (path === '/api/uploads' || path === '/api/posts' || path.startsWith('/api/posts/')
+          || path === '/api/me/likes' || path === '/api/me/comments') {
         return posts.handleApi(req, res);
       }
       return accounts(req, res);

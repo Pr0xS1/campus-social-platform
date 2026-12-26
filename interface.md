@@ -30,6 +30,7 @@ B 的登录、注册、找回、编辑、管理入口分别为 `#/login`、`#/re
 | 上传与发布 | `POST /uploads`、`POST /posts` | 上传用 `multipart/form-data`，字段名 `image`，限单张 JPEG/PNG/WebP/GIF 且不超过 5 MB，返回同源相对 `url`。发布用 `content`（≤2000 字）、`imageUrls`（≤9 个）、`visibility`；本地地址须为当前用户上传 | C |
 | 动态详情、删除 | `GET /posts/:id`、`DELETE /posts/:id` | 详情含时间、点赞数与评论列表，删除限作者 | C |
 | 点赞、取消点赞、评论 | `PUT /posts/:id/like`、`DELETE /posts/:id/like`、`POST /posts/:id/comments` | 点赞操作返回 `likedByMe` 和 `likeCount`。评论请求含 `content` | C |
+| 我的评论、我的点赞 | `GET /me/comments`、`GET /me/likes` | 需要登录，分页返回当前用户自己的评论（含原动态预览）和点赞过的动态，供个人主页“评论 / 点赞”分栏使用 | C |
 | 关注状态与统计、关注、取关 | `GET /users/:id/follow-stats`、`PUT /users/:id/follow`、`DELETE /users/:id/follow` | `followingCount`、`followerCount`、`followedByMe`，禁止自己关注自己 | A |
 | 关注动态流 | `GET /feeds/following?cursor=` | 登录后按时间倒序返回已关注账号的公开动态，复用 C 的动态摘要 | A |
 

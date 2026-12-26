@@ -34,10 +34,11 @@ const MIME_BY_EXTENSION = Object.freeze({
   '.gif': 'image/gif',
 });
 
-const POST_SELECT = `SELECT p.id, p.authorId, p.content, p.visibility, p.createdAt,
+const POST_COLUMNS = `p.id, p.authorId, p.content, p.visibility, p.createdAt,
   u.nickname, u.avatarUrl,
   (SELECT COUNT(*) FROM likes lk WHERE lk.postId = p.id) AS likeCount,
   (SELECT COUNT(*) FROM comments cm WHERE cm.postId = p.id) AS commentCount`;
+const POST_SELECT = `SELECT ${POST_COLUMNS}`;
 
 function validation(message) {
   return new HttpError(400, 'VALIDATION_ERROR', message);
@@ -252,6 +253,55 @@ export function createPosts(db, { uploadDir }) {
     return Number(row.likeCount) || 0;
   }
 
+  function listMyLikes(viewerId, cursor, limit) {
+    const params = [viewerId, viewerId];
+    let after = '';
+    if (cursor) {
+      after = ' AND (mine.createdAt < ? OR (mine.createdAt = ? AND p.id < ?))';
+      params.push(cursor.createdAt, cursor.createdAt, cursor.id);
+    }
+    const rows = db.prepare(`${POST_SELECT}, 1 AS likedByMe, mine.createdAt AS likedAt
+      FROM likes mine JOIN posts p ON p.id = mine.postId JOIN users u ON u.id = p.authorId
+      WHERE mine.userId=? AND (p.visibility='public' OR p.authorId=?)
+      ${after}
+      ORDER BY mine.createdAt DESC, p.id DESC
+      LIMIT ?`).all(...params, limit + 1);
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const images = readImageMap(pageRows.map((row) => row.id));
+    return {
+      items: pageRows.map((row) => summaryFromRow(row, images, viewerId)),
+      nextCursor: hasMore ? encodeCursor({ createdAt: pageRows[pageRows.length - 1].likedAt, id: pageRows[pageRows.length - 1].id }) : null,
+    };
+  }
+
+  function listMyComments(viewerId, cursor, limit) {
+    const params = [viewerId, viewerId];
+    let after = '';
+    if (cursor) {
+      after = ' AND (c.createdAt < ? OR (c.createdAt = ? AND c.id < ?))';
+      params.push(cursor.createdAt, cursor.createdAt, cursor.id);
+    }
+    const rows = db.prepare(`SELECT c.id AS commentId, c.content AS commentContent, c.createdAt AS commentCreatedAt,
+        ${POST_COLUMNS}, EXISTS(SELECT 1 FROM likes me WHERE me.postId = p.id AND me.userId = ?) AS likedByMe
+      FROM comments c JOIN posts p ON p.id = c.postId JOIN users u ON u.id = p.authorId
+      WHERE c.authorId=? ${after}
+      ORDER BY c.createdAt DESC, c.id DESC
+      LIMIT ?`).all(...params, limit + 1);
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const images = readImageMap(pageRows.map((row) => row.id));
+    return {
+      items: pageRows.map((row) => ({
+        id: row.commentId,
+        content: row.commentContent,
+        createdAt: row.commentCreatedAt,
+        post: summaryFromRow(row, images, viewerId),
+      })),
+      nextCursor: hasMore ? encodeCursor({ createdAt: pageRows[pageRows.length - 1].commentCreatedAt, id: pageRows[pageRows.length - 1].commentId }) : null,
+    };
+  }
+
   async function uploadImage(req) {
     const user = requireUser(db, req, '请先登录后再上传图片');
     const contentType = String(req.headers['content-type'] || '');
@@ -348,6 +398,18 @@ export function createPosts(db, { uploadDir }) {
           return sendJson(res, 201, { data: getPostDetail(id, user.id) });
         }
         throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 GET 或 POST');
+      }
+      if (path === '/api/me/likes') {
+        if (req.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 GET');
+        const user = requireUser(db, req, '请先登录后查看点赞动态');
+        const page = listMyLikes(user.id, decodeCursor(url.searchParams.get('cursor')), parseLimit(url.searchParams));
+        return sendJson(res, 200, { data: page });
+      }
+      if (path === '/api/me/comments') {
+        if (req.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 GET');
+        const user = requireUser(db, req, '请先登录后查看我的评论');
+        const page = listMyComments(user.id, decodeCursor(url.searchParams.get('cursor')), parseLimit(url.searchParams));
+        return sendJson(res, 200, { data: page });
       }
 
       const postMatch = path.match(/^\/api\/posts\/([^/]+)$/);

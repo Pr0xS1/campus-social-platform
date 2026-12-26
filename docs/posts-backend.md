@@ -111,9 +111,13 @@ npm run preview
 | `content` | `TEXT NOT NULL` | 去除首尾空白的评论正文 |
 | `createdAt` | `TEXT NOT NULL` | UTC ISO 8601 |
 
+索引：`(postId, createdAt, id)` 用于详情评论，另有 `(authorId, createdAt DESC, id DESC)` 用于个人主页“我的评论”。
+
 **likes**
 
 复合主键 `(postId, userId)`，从数据库层面保证同一用户对同一动态只记一次赞。两个字段分别外键关联 `posts`、`users`，删除动态或用户时级联清理。`createdAt` 记录首次点赞时间。
+
+索引：`(userId)`、`(userId, createdAt DESC, postId DESC)`，后者支持按点赞时间倒序读取“我的点赞”。
 
 **uploads**
 
@@ -124,6 +128,7 @@ npm run preview
 - 动态列表统一按 `createdAt DESC, id DESC`；`createdAt` 相同时用 ID 保证稳定顺序。
 - `nextCursor` 是包含上一页最后一条 `createdAt` 与 `id` 的不透明 Base64URL JSON，只对客户端可见，不解析具体内容。
 - 评论按 `createdAt ASC, id ASC`（从旧到新）。
+- “我的评论”按评论 `createdAt DESC, id DESC`（最新评论在前）；“我的点赞”按点赞时间 `createdAt DESC, postId DESC`（最近点赞在前）。
 - 前端展示时把 ISO 时间转为浏览器本地时区；列表显示相对时间，详情显示绝对时间。
 
 ## 4. API 通用约定
@@ -330,6 +335,53 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 - 返回正确的图片 `Content-Type`、`Cache-Control: public, max-age=31536000, immutable` 和 `X-Content-Type-Options: nosniff`；
 - 其余返回 404 或 405。
 
+### 5.9 我的评论
+
+`GET /api/me/comments`，需要登录。
+
+- 只返回当前登录者自己的评论，包含在公开动态、本人动态或本人私密动态下发表的评论；评论随动态删除时已级联移除，不会出现悬空记录。
+- 可选查询参数：`cursor`（上一页的 `nextCursor`）、`limit`（1–50，默认 20）。
+- 成功 `200`，列表按评论时间倒序，每条的 `data` 形如：
+
+```json
+{
+  "data": {
+    "items": [
+      {
+        "id": "评论 UUID",
+        "content": "好呀，记得穿亮色衣服，跑完一起拉伸。",
+        "createdAt": "2026-12-26T05:21:49.000Z",
+        "post": {
+          "id": "post-001",
+          "author": { "id": "user-01", "nickname": "阿橘", "avatarUrl": "/mock/media/aju.svg" },
+          "content": "今晚七点，南区操场夜跑，有人一起吗？……",
+          "imageUrls": [],
+          "visibility": "public",
+          "likeCount": 1,
+          "commentCount": 2,
+          "likedByMe": false,
+          "createdAt": "2026-12-26T05:19:49.229Z"
+        }
+      }
+    ],
+    "nextCursor": null
+  }
+}
+```
+
+- `post` 与动态列表使用同一个 PostSummary 结构，包含作者、首图/全部图片地址、可见性、计数和当前用户对该帖的 `likedByMe`。
+- 游客或会话失效返回 401；不能通过该接口读取别人的评论列表（没有 `authorId` 参数）。
+
+### 5.10 我的点赞
+
+`GET /api/me/likes`，需要登录。
+
+- 返回当前用户点赞过、并且当前仍有权限查看的动态（公开动态或本人私密动态），按点赞时间倒序。
+- 可选查询参数：`cursor`、`limit`（1–50，默认 20）。
+- 成功 `200`，`data` 与 `GET /api/posts` 相同：`{ "items": [PostSummary...], "nextCursor": string | null }`。由于列表本身就是“我点赞过的”，其中每条的 `likedByMe` 均为 `true`，`likeCount` 为当前完整点赞人数。
+- 取消点赞后该动态不再出现在此接口；重新点赞会按新的点赞时间出现在最前。
+- 游客返回 401；本接口不提供查看他人点赞列表的参数。
+
 ## 6. 权限矩阵
 
 | 操作 | 游客 | 登录学生 | 作者本人 | 被封禁/会话失效 |
@@ -342,6 +394,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 | 删除自己的动态 | 401 | 不可删除他人 | 可以 | 401 |
 | 删除他人公开动态 | 401 | 403 | — | 401 |
 | 删除他人私密动态 | 404 | 404 | — | 404 |
+| 我的评论 / 我的点赞 | 401 | 仅返回本人记录 | 仅返回本人记录 | 401 |
 
 管理员同样受账号封禁和会话规则约束；管理员不因角色而自动获得删除他人动态的权限。当前封禁只让账号失去写入与登录能力，已发布的公开动态仍可被游客读取；若课程要求封禁同时隐藏内容，需要另加管理员内容治理规则。
 
@@ -354,12 +407,18 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 - `getPostDetail(id)` → `GET /api/posts/:id`，404 转为 `null` 供页面显示“动态不存在或不可见”。
 - `publishPost(draft)`、`deletePost`、`likePost`、`unlikePost`、`addComment` 全部使用对应真实 API。
 - `uploadImages(files)` → 逐个文件 `POST /api/uploads`，返回真实 `/uploads/...` 预览地址；发布页取消选择时不再调用 `URL.revokeObjectURL`。
+- `getMyComments()` → `GET /api/me/comments`，读取自己的评论及原动态预览；`getMyLikedPosts()` → `GET /api/me/likes`，读取点赞过的动态卡片。
 - 错误统一转成 `ApiError`，保留服务端 `code/message/status`。
 
 其他页面：
 
 - 发布页在选择本地文件后立即上传，显示真实上传地址的预览；最终提交只发送该地址，不再发送数据 URL 或 blob URL。按产品要求，发布页已移除图片链接输入，但 API 仍保留对 `http/https` 外链的校验能力。
-- B 的个人主页通过 `getPostsByAuthor(user.id)` 自动显示真实历史动态；修改昵称/头像后由 SQL JOIN 读取最新资料，不再需要维护内存作者对象。
+- 个人主页（`public/pages/account/account.js`、`account.css`）新增“动态 / 评论 / 点赞”三个分栏，路由分别是 `#/profile`、`#/profile/comments`、`#/profile/likes`；三个子页保留账号头部和登录保护。
+  - 动态页用 `getPostsByAuthor(user.id)`，评论页用 `getMyComments()`，点赞页用 `getMyLikedPosts()` 并复用 `renderPosts()` 的两列笔记卡片。
+  - 评论页每条先显示自己的头像、昵称、评论正文和时间，再显示来源动态预览（首图或渐变小封面、原动态标题、作者），点击进入 `#/post?id=...`。
+  - 卡片点赞按钮新增可选 `onLikeChange` 回调：在“点赞”分栏取消点赞会即时移出卡片并更新分栏数量；最后一个取消后显示空状态。在动态分栏点赞/取消也会同步顶部的点赞数量。
+  - 三个分栏每次进入会并行刷新数据；未登录访问会跳转 `#/login`，新账号无数据时各自显示引导空状态。
+- 修改昵称/头像后由 SQL JOIN 读取最新资料，不再需要维护内存作者对象。
 - 首页通过 `getHomeFeed()` 读取真实公开动态。
 - A 的关注关系/关注流接口尚未实现，因此 `getFollowingFeed()` 目前仍用 A 原来的两位演示作者 `user-01`、`user-02` 作为静态筛选条件，再调用真实 `GET /api/posts?authorId=...`。执行过 `npm run seed:demo` 时关注页可正常展示与互动；待 A 完成关注表与 `/api/feeds/following` 后替换这一处列表来源，卡片和互动服务可直接复用。
 - `public/services/mockStore.js` 与旧的内存版测试已删除，避免刷新恢复样例、两个标签页数据不同步的问题。
@@ -370,7 +429,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 npm test
 ```
 
-当前共 17 项 Node 测试，覆盖：
+当前共 18 项 Node 测试，覆盖：
 
 - B 原有账号、会话、封禁、密码重置；
 - 动态发布、校验、公开/私密可见、作者筛选、详情；
@@ -381,9 +440,12 @@ npm test
 - 删除权限、数据库级联清理；
 - 封禁后的写操作拒绝；
 - 两个独立服务连接同一 SQLite 文件与上传目录时，发布、点赞、评论、图片共享；
+- “我的评论”按本人过滤、带原动态预览、含本人私密动态评论和游标分页；“我的点赞”按点赞时间排序、只返回本人记录、取消后移除；
 - 演示种子、客户端表单校验、时间与笔记内容工具。
 
 另外使用无界面 Edge 对真实运行的 `server/dev.mjs` 做过端到端冒烟：游客首页、详情/登录提示、演示账号登录、点赞和评论后整页刷新仍存在、关注页、个人主页、本地图片上传、发布后跳转详情、刷新后仍在首页、作者删除后刷新消失，全部通过。
+
+个人主页分栏另行验证：访客访问子页跳登录、桌面/390px 手机分栏显示、评论卡片与原动态预览跳转、点赞网格与主页一致、取消点赞即时移除并刷新持久化、在动态页点赞后“点赞”数量与子页同步、全新账号三个空状态。预览截图在本地被忽略的 `submission/note-ui-preview/profile-*.png`。
 
 ### 手工验收建议
 

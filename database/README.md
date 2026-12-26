@@ -80,8 +80,8 @@ try { npm run preview } finally { Remove-Item Env:ADMIN_PASSWORD }
 | --- | --- |
 | `posts` | `id TEXT PRIMARY KEY`；`authorId` 外键→users(id) ON DELETE CASCADE；`content TEXT`；`visibility` 只允许 public/private；`createdAt` ISO 8601 UTC 文本。索引 `(createdAt DESC,id DESC)` 与 `(authorId,createdAt DESC,id DESC)` |
 | `post_images` | `id INTEGER` 自增；`postId` 外键→posts(id) 级联删除；`url` 保存相对/绝对图片地址；`position` 从 0 开始的顺序，`UNIQUE(postId,position)` |
-| `comments` | `id TEXT` 主键 UUID；`postId` 外键→posts(id) 级联删除；`authorId` 外键→users(id)；`content`；`createdAt`；索引 `(postId,createdAt,id)` |
-| `likes` | 复合主键 `(postId,userId)`，两列分别外键→posts/users 并级联删除，`createdAt` 记录点赞时间。复合主键保证一人一帖最多一条赞 |
+| `comments` | `id TEXT` 主键 UUID；`postId` 外键→posts(id) 级联删除；`authorId` 外键→users(id)；`content`；`createdAt`；索引 `(postId,createdAt,id)`，个人主页评论查询使用 `(authorId,createdAt DESC,id DESC)` |
+| `likes` | 复合主键 `(postId,userId)`，两列分别外键→posts/users 并级联删除，`createdAt` 记录点赞时间。复合主键保证一人一帖最多一条赞；索引 `(userId,createdAt DESC,postId DESC)` 支持按点赞时间读取“我的点赞” |
 | `uploads` | `id` 主键 UUID；`userId` 外键→users(id)；`url` 唯一；`mime`；`size`；`createdAt`。用于记录上传归属、供 `/uploads/<uuid>.<ext>` 读取并阻止引用他人的上传 |
 
 说明：
@@ -97,6 +97,7 @@ try { npm run preview } finally { Remove-Item Env:ADMIN_PASSWORD }
 | --- | --- | --- | --- | --- |
 | 2026-12-24 | B | 首次引入 users、sessions、reset_codes，启动自动执行 schema.sql | `schema.sql` | 重启服务自动建表；按上文验证账号流程 |
 | 2026-12-26 | C | 新增 posts、post_images、comments、likes、uploads 及索引和外键，支持真实持久化动态与上传 | `schema.sql`（新增表均为 IF NOT EXISTS） | 停止服务并备份数据库/上传目录，拉取代码后重启 `npm run preview` 自动补建新表；运行 `npm test`，再按动态验收流程验证发帖、点赞、评论、删除和刷新持久化 |
+| 2026-12-26 | C | 为个人主页“评论 / 点赞”分栏新增 `comments_author_created` 与 `likes_user_created` 索引 | `schema.sql`（`CREATE INDEX IF NOT EXISTS`） | 重新启动服务自动补建索引，无需转换数据；旧索引保留不影响使用 |
 
 ## 测试说明
 

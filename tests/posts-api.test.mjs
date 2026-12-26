@@ -466,3 +466,96 @@ test('两个服务连接同一个 SQLite 文件与上传目录时共享动态、
   const byAuthor = await api(first, `/api/posts?authorId=${alice.user.id}`);
   assert.equal(byAuthor.data.items.length, 1);
 });
+
+test('我的评论与我的点赞只返回本人记录，并带原动态预览和稳定分页', async (t) => {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const alice = await register(app, '10000091', '我的主页同学');
+  const bob = await register(app, '10000092', '另一位同学');
+  const alicePublic = await publish(app, alice.cookie, {
+    content: '小甲的公开笔记', imageUrls: ['https://example.com/cover.png'],
+  });
+  const alicePrivate = await publish(app, alice.cookie, { content: '小甲的私密笔记', visibility: 'private' });
+  const bobPublic = await publish(app, bob.cookie, { content: '小乙的公开笔记' });
+
+  await api(app, `/api/posts/${bobPublic.data.id}/comments`, {
+    method: 'POST', cookie: alice.cookie, body: { content: '小甲在小乙动态下的评论' },
+  });
+  await sleep(2);
+  await api(app, `/api/posts/${alicePublic.data.id}/comments`, {
+    method: 'POST', cookie: bob.cookie, body: { content: '小乙在小甲动态下的评论' },
+  });
+  await sleep(2);
+  const ownPrivateComment = await api(app, `/api/posts/${alicePrivate.data.id}/comments`, {
+    method: 'POST', cookie: alice.cookie, body: { content: '小甲在私密笔记下的自评' },
+  });
+  assert.equal(ownPrivateComment.status, 201);
+
+  assert.equal((await api(app, '/api/me/comments')).status, 401);
+  assert.equal((await api(app, '/api/me/likes')).status, 401);
+  const allMyComments = await api(app, '/api/me/comments', { cookie: alice.cookie });
+  assert.equal(allMyComments.status, 200);
+  assert.deepEqual(allMyComments.data.items.map((item) => item.content), [
+    '小甲在私密笔记下的自评',
+    '小甲在小乙动态下的评论',
+  ]);
+  assert.ok(allMyComments.data.items.every((item) => item.id && item.createdAt && item.post));
+  assert.equal(allMyComments.data.items[0].post.id, alicePrivate.data.id);
+  assert.equal(allMyComments.data.items[0].post.visibility, 'private');
+  assert.equal(allMyComments.data.items[0].post.commentCount, 1);
+  assert.equal(allMyComments.data.items[0].post.likedByMe, false);
+  assert.equal(allMyComments.data.items[1].post.id, bobPublic.data.id);
+  assert.equal(allMyComments.data.items[1].post.author.id, bob.user.id);
+  assert.equal(allMyComments.data.nextCursor, null);
+
+  const oneComment = await api(app, '/api/me/comments?limit=1', { cookie: alice.cookie });
+  assert.equal(oneComment.data.items.length, 1);
+  assert.ok(oneComment.data.nextCursor);
+  const nextComment = await api(app, `/api/me/comments?limit=1&cursor=${encodeURIComponent(oneComment.data.nextCursor)}`, { cookie: alice.cookie });
+  assert.equal(nextComment.data.items.length, 1);
+  assert.equal(nextComment.data.nextCursor, null);
+  assert.notEqual(nextComment.data.items[0].id, oneComment.data.items[0].id);
+  assert.equal((await api(app, '/api/me/comments?cursor=bad', { cookie: alice.cookie })).status, 400);
+
+  const bobComments = await api(app, '/api/me/comments', { cookie: bob.cookie });
+  assert.deepEqual(bobComments.data.items.map((item) => item.content), ['小乙在小甲动态下的评论']);
+  assert.equal(bobComments.data.items[0].post.id, alicePublic.data.id);
+  assert.equal(bobComments.data.items[0].post.author.id, alice.user.id);
+
+  await api(app, `/api/posts/${bobPublic.data.id}/like`, { method: 'PUT', cookie: alice.cookie });
+  await sleep(2);
+  await api(app, `/api/posts/${alicePrivate.data.id}/like`, { method: 'PUT', cookie: alice.cookie });
+  await sleep(2);
+  await api(app, `/api/posts/${alicePublic.data.id}/like`, { method: 'PUT', cookie: alice.cookie });
+  await api(app, `/api/posts/${alicePublic.data.id}/like`, { method: 'PUT', cookie: bob.cookie });
+
+  const myLikes = await api(app, '/api/me/likes', { cookie: alice.cookie });
+  assert.equal(myLikes.status, 200);
+  assert.deepEqual(myLikes.data.items.map((post) => post.id), [
+    alicePublic.data.id,
+    alicePrivate.data.id,
+    bobPublic.data.id,
+  ]);
+  assert.ok(myLikes.data.items.every((post) => post.likedByMe === true));
+  const likedPublic = myLikes.data.items.find((post) => post.id === alicePublic.data.id);
+  assert.equal(likedPublic.author.id, alice.user.id);
+  assert.equal(likedPublic.likeCount, 2);
+  assert.deepEqual(likedPublic.imageUrls, ['https://example.com/cover.png']);
+  assert.equal(myLikes.data.items.find((post) => post.id === bobPublic.data.id).likeCount, 1);
+  assert.equal(myLikes.data.nextCursor, null);
+
+  const bobLikes = await api(app, '/api/me/likes', { cookie: bob.cookie });
+  assert.deepEqual(bobLikes.data.items.map((post) => post.id), [alicePublic.data.id]);
+  const oneLike = await api(app, '/api/me/likes?limit=1', { cookie: alice.cookie });
+  assert.equal(oneLike.data.items.length, 1);
+  assert.ok(oneLike.data.nextCursor);
+  const nextLike = await api(app, `/api/me/likes?limit=1&cursor=${encodeURIComponent(oneLike.data.nextCursor)}`, { cookie: alice.cookie });
+  assert.equal(nextLike.data.items.length, 1);
+  assert.notEqual(nextLike.data.items[0].id, oneLike.data.items[0].id);
+  assert.equal((await api(app, '/api/me/likes?cursor=bad', { cookie: alice.cookie })).status, 400);
+  assert.equal((await api(app, '/api/me/likes', { method: 'POST', cookie: alice.cookie })).status, 405);
+
+  await api(app, `/api/posts/${bobPublic.data.id}/like`, { method: 'DELETE', cookie: alice.cookie });
+  const myLikesAfterUnlike = await api(app, '/api/me/likes', { cookie: alice.cookie });
+  assert.equal(myLikesAfterUnlike.data.items.some((post) => post.id === bobPublic.data.id), false);
+});
