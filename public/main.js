@@ -1,13 +1,16 @@
 import { createNavigation } from './components/navigation/navigation.js';
 import { homePage } from './pages/home/home.js';
 import { followingPage } from './pages/following/following.js';
+import { publishPage } from './pages/publish/publish.js';
+import { postPage } from './pages/post/post.js';
 import { placeholder } from './pages/placeholder.js';
 
 // 新页面接入时，替换对应的 render 即可。
 const routes = {
   home:         { label: '首页', render: homePage },
   following:    { label: '关注', render: followingPage },
-  publish:      { label: '发布', render: () => placeholder() },
+  publish:      { label: '发布', render: publishPage },
+  post:         { label: '动态详情', render: postPage, hidden: true },
   message:      { label: '私信', render: () => placeholder() },
   notification: { label: '通知', render: () => placeholder() },
   profile:      { label: '个人主页', render: () => placeholder() },
