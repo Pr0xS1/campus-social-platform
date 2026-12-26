@@ -1,11 +1,10 @@
 import { likePost, unlikePost } from '../../services/postService.js';
 import { formatDateTime, formatRelativeTime, toDateTimeAttribute } from '../../utils/time.js';
+import { getNoteTheme, getNoteTitle } from '../../utils/note.js';
 import { showToast } from '../toast/toast.js';
 
-const staticActions = [
-  ['bookmark', '收藏', 'bookmarkCount'],
-  ['share', '转发', 'shareCount'],
-];
+const svgNamespace = 'http://www.w3.org/2000/svg';
+const heartPath = 'M12 21C10 19.45 2 13.75 2 8.5A5.5 5.5 0 0 1 12 5.34A5.5 5.5 0 0 1 22 8.5C22 13.75 14 19.45 12 21Z';
 
 function iconUrl(name) {
   return new URL(`../../logo/${name}.svg`, import.meta.url).href;
@@ -15,66 +14,28 @@ function detailHref(post) {
   return '#/post?id=' + encodeURIComponent(post.id);
 }
 
-function createTime(post, detailed) {
-  const time = document.createElement('time');
-  time.className = 'time';
-  const attribute = toDateTimeAttribute(post.createdAt);
-  if (attribute) time.dateTime = attribute;
-  const absolute = formatDateTime(post.createdAt);
-  time.textContent = detailed
-    ? (absolute || post.timeLabel || '')
-    : (post.createdAt ? formatRelativeTime(post.createdAt) : (post.timeLabel || ''));
-  if (absolute) time.title = absolute;
-  return time;
+function createHeartIcon() {
+  const svg = document.createElementNS(svgNamespace, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('heart-icon');
+  const path = document.createElementNS(svgNamespace, 'path');
+  path.setAttribute('d', heartPath);
+  svg.append(path);
+  return svg;
 }
 
-function createBody(post, detailed) {
-  const body = document.createElement(detailed ? 'div' : 'a');
-  body.className = detailed ? 'post-body' : 'post-body post-body-link';
-  if (!detailed) body.href = detailHref(post);
-
-  const content = document.createElement('p');
-  content.className = 'content';
-  content.textContent = post.content;
-  body.append(content);
-
-  (post.imageUrls ?? []).forEach((url, index) => {
-    const photo = document.createElement('img');
-    photo.className = 'media';
-    photo.src = url;
-    photo.alt = post.imageDescriptions?.[index] ?? '动态配图';
-    body.append(photo);
-  });
-
-  if (post.video) {
-    const preview = document.createElement('div');
-    preview.className = 'video';
-    preview.innerHTML = '<img class="media"><span class="duration"></span>';
-    const poster = preview.querySelector('img');
-    poster.src = post.video.poster;
-    poster.alt = '视频封面：' + post.video.description;
-    preview.querySelector('.duration').textContent = post.video.duration;
-    body.append(preview);
-  }
-  return body;
-}
-
-function createLikeButton(post) {
+export function createLikeButton(post, { variant = 'card' } = {}) {
   let liked = Boolean(post.likedByMe);
   let likeCount = Number(post.likeCount) || 0;
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'post-action like-button';
+  button.className = variant === 'detail' ? 'like-button like-button--detail' : 'like-button';
   button.setAttribute('aria-pressed', String(liked));
 
-  const icon = document.createElement('img');
-  icon.src = iconUrl('like');
-  icon.alt = '';
-  icon.setAttribute('aria-hidden', 'true');
   const count = document.createElement('span');
-  count.className = 'action-count';
-  count.textContent = String(likeCount);
-  button.append(icon, count);
+  count.className = 'like-count';
+  button.append(createHeartIcon(), count);
 
   function paint() {
     button.setAttribute('aria-pressed', String(liked));
@@ -106,72 +67,157 @@ function createLikeButton(post) {
   return button;
 }
 
-function createCommentAction(post, detailed, onCommentRequest) {
-  const control = document.createElement(detailed ? 'button' : 'a');
-  control.className = 'post-action comment-action';
-  if (detailed) {
-    control.type = 'button';
-    control.title = '写评论';
-    control.addEventListener('click', () => onCommentRequest?.());
-  } else {
-    control.href = detailHref(post);
-    control.title = '查看评论';
+function appendCoverBadges(cover, post, imageCount = 0) {
+  if (post.visibility === 'private') {
+    const badge = document.createElement('span');
+    badge.className = 'note-cover-badge note-cover-badge--private';
+    badge.textContent = '仅自己可见';
+    cover.append(badge);
   }
+  if (imageCount > 1) {
+    const count = document.createElement('span');
+    count.className = 'note-cover-badge note-cover-badge--count';
+    count.textContent = `1/${imageCount}`;
+    cover.append(count);
+  }
+}
 
+function attachImageFallback(image, cover, post) {
+  image.addEventListener('error', () => {
+    image.remove();
+    cover.classList.add('note-cover--fallback');
+    const fallback = document.createElement('span');
+    fallback.className = 'note-cover-fallback';
+    fallback.textContent = getNoteTitle(post.content) || '图片暂时无法显示';
+    cover.prepend(fallback);
+  }, { once: true });
+}
+
+function createTextCover(post) {
+  const cover = document.createElement('a');
+  cover.className = `note-cover note-cover--text note-cover--${getNoteTheme(post.id)}`;
+  cover.href = detailHref(post);
+
+  const kicker = document.createElement('span');
+  kicker.className = 'note-text-kicker';
+  kicker.textContent = 'Litchi · 校园笔记';
+  const excerpt = document.createElement('p');
+  excerpt.className = 'note-text-excerpt';
+  excerpt.textContent = post.content.trim();
+  cover.append(kicker, excerpt);
+  if (post.visibility === 'private') cover.classList.add('note-cover--private');
+  appendCoverBadges(cover, post);
+  return cover;
+}
+
+function createMediaCover(post) {
+  const images = post.imageUrls ?? [];
+  const cover = document.createElement('a');
+  cover.className = post.video && !images.length
+    ? 'note-cover note-cover--media note-cover--video'
+    : 'note-cover note-cover--media';
+  cover.href = detailHref(post);
+  cover.setAttribute('aria-label', `查看${post.author.nickname}发布的动态`);
+
+  if (images.length) {
+    const image = document.createElement('img');
+    image.className = 'note-cover-image';
+    image.src = images[0];
+    image.alt = post.imageDescriptions?.[0] ?? `${post.author.nickname}发布的动态图片`;
+    image.decoding = 'async';
+    attachImageFallback(image, cover, post);
+    cover.append(image);
+    appendCoverBadges(cover, post, images.length);
+  } else if (post.video) {
+    const poster = document.createElement('img');
+    poster.className = 'note-cover-image note-cover-video-poster';
+    poster.src = post.video.poster;
+    poster.alt = '视频封面：' + post.video.description;
+    poster.decoding = 'async';
+    attachImageFallback(poster, cover, post);
+    const play = document.createElement('span');
+    play.className = 'note-play';
+    play.setAttribute('aria-hidden', 'true');
+    const duration = document.createElement('span');
+    duration.className = 'note-duration';
+    duration.textContent = post.video.duration;
+    cover.append(poster, play, duration);
+    appendCoverBadges(cover, post);
+  }
+  return cover;
+}
+
+function createCommentLink(post) {
+  const link = document.createElement('a');
+  link.className = 'note-comment-button';
+  link.href = detailHref(post);
+  link.setAttribute('aria-label', `查看评论，共 ${Number(post.commentCount) || 0} 条`);
   const icon = document.createElement('img');
   icon.src = iconUrl('comment');
   icon.alt = '';
   icon.setAttribute('aria-hidden', 'true');
   const count = document.createElement('span');
-  count.className = 'action-count';
-  count.dataset.commentCount = '';
+  count.className = 'comment-count';
   count.textContent = String(Number(post.commentCount) || 0);
-  const suffix = document.createElement('span');
-  suffix.className = 'visually-hidden';
-  suffix.textContent = '条评论';
-  control.append(icon, count, suffix);
-  return control;
+  link.append(icon, count);
+  return link;
 }
 
-export function createPostCard(post, { detailed = false, onCommentRequest } = {}) {
-  const card = document.createElement('article');
-  card.className = detailed ? 'post post--detail' : 'post';
-  if (post.id != null) card.dataset.postId = String(post.id);
+function createCardFooter(post) {
+  const footer = document.createElement('footer');
+  footer.className = 'note-footer';
 
-  const header = document.createElement('header');
+  const author = document.createElement('div');
+  author.className = 'note-author';
   const avatar = document.createElement('img');
-  avatar.className = 'avatar';
+  avatar.className = 'note-avatar';
   avatar.src = post.author?.avatarUrl ?? '';
   avatar.alt = '';
-  const authorName = document.createElement('strong');
-  authorName.textContent = post.author?.nickname ?? '未知用户';
-  const time = createTime(post, detailed);
-  header.append(avatar, authorName, time);
-  if (post.visibility === 'private') {
-    const badge = document.createElement('span');
-    badge.className = 'visibility-badge';
-    badge.textContent = '仅自己可见';
-    header.append(badge);
+  const meta = document.createElement('div');
+  meta.className = 'note-author-meta';
+  const name = document.createElement('span');
+  name.className = 'note-author-name';
+  name.textContent = post.author?.nickname ?? '未知用户';
+  const time = document.createElement('time');
+  time.className = 'note-time';
+  const attribute = toDateTimeAttribute(post.createdAt);
+  if (attribute) time.dateTime = attribute;
+  time.textContent = post.createdAt ? formatRelativeTime(post.createdAt) : (post.timeLabel ?? '');
+  const absolute = formatDateTime(post.createdAt);
+  if (absolute) time.title = absolute;
+  meta.append(name, time);
+  author.append(avatar, meta);
+
+  const actions = document.createElement('div');
+  actions.className = 'note-actions';
+  actions.append(createCommentLink(post), createLikeButton(post));
+  footer.append(author, actions);
+  return footer;
+}
+
+export function createPostCard(post) {
+  const card = document.createElement('article');
+  card.className = 'note-card';
+  if (post.id != null) card.dataset.postId = String(post.id);
+
+  const images = post.imageUrls ?? [];
+  const hasMedia = images.length > 0 || Boolean(post.video);
+  if (hasMedia) {
+    card.append(createMediaCover(post));
+    const title = getNoteTitle(post.content);
+    if (title) {
+      const heading = document.createElement('h3');
+      heading.className = 'note-title';
+      const link = document.createElement('a');
+      link.href = detailHref(post);
+      link.textContent = title;
+      heading.append(link);
+      card.append(heading);
+    }
+  } else {
+    card.append(createTextCover(post));
   }
-
-  const footer = document.createElement('footer');
-  footer.className = 'post-actions';
-  const likeButton = createLikeButton(post);
-  const commentAction = createCommentAction(post, detailed, onCommentRequest);
-  footer.append(likeButton, commentAction);
-
-  for (const [icon, label, field] of staticActions) {
-    const stat = document.createElement('span');
-    stat.className = 'post-action post-action--static';
-    stat.title = `${label}功能暂未开放`;
-    const image = document.createElement('img');
-    image.src = iconUrl(icon);
-    image.alt = label;
-    stat.append(image, String(Number(post[field]) || 0));
-    footer.append(stat);
-  }
-
-  card.append(header, createBody(post, detailed), footer);
+  card.append(createCardFooter(post));
   return card;
 }
 
@@ -179,12 +225,14 @@ export function renderPosts(posts, options = {}) {
   const feed = document.createElement('section');
   feed.setAttribute('aria-label', '动态列表');
   if (!posts.length) {
+    feed.className = 'note-grid note-grid--empty';
     const empty = document.createElement('p');
     empty.className = 'feed-empty';
     empty.textContent = options.emptyMessage ?? '这里还没有动态';
     feed.append(empty);
     return feed;
   }
-  feed.append(...posts.map((post) => createPostCard(post, options)));
+  feed.className = 'note-grid';
+  feed.append(...posts.map((post) => createPostCard(post)));
   return feed;
 }

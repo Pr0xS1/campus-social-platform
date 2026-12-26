@@ -32,41 +32,52 @@ function createForm(viewer) {
   form.className = 'publish-form';
   form.noValidate = true;
   form.innerHTML = `
-    <div class="composer-row">
-      <img class="composer-avatar" alt="">
-      <div class="composer-main">
-        <label class="visually-hidden" for="publish-content">动态正文</label>
-        <textarea id="publish-content" class="composer-textarea" name="content"
-          maxlength="${POST_LIMITS.contentMaxLength}"
-          placeholder="分享校园里的新鲜事…" aria-describedby="publish-content-help"></textarea>
-      </div>
-    </div>
-    <p id="publish-content-help" class="form-hint">可以只发文字，也可以配上图片。</p>
-
-    <section class="image-section" aria-labelledby="publish-image-title">
+    <section class="compose-card compose-media" aria-labelledby="publish-image-title">
       <div class="section-title-row">
-        <h2 id="publish-image-title">添加图片</h2>
+        <div>
+          <h2 id="publish-image-title">添加图片</h2>
+          <p class="section-subtitle">用图片记录你的校园生活</p>
+        </div>
         <span id="image-count" class="image-count">0 / ${POST_LIMITS.maxImages}</span>
       </div>
-      <div class="image-tools">
-        <label class="image-picker button button--secondary">
-          添加本地图片
+      <div id="image-preview" class="image-grid" aria-label="已选择的图片">
+        <label class="image-picker image-add-tile">
           <input id="publish-files" class="image-file-input" type="file"
             accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+          <span class="image-add-plus" aria-hidden="true">+</span>
+          <span class="image-add-label">添加图片</span>
         </label>
+      </div>
+      <p class="form-hint image-hint">支持 JPEG、PNG、WebP、GIF，单张不超过 5 MB。</p>
+      <p id="image-error" class="form-error image-error" role="alert"></p>
+      <div class="image-link-box">
+        <label class="visually-hidden" for="image-url">图片链接</label>
         <div class="image-link-row">
-          <label class="visually-hidden" for="image-url">图片链接</label>
           <input id="image-url" class="text-input" type="url" inputmode="url"
-            autocomplete="off" placeholder="粘贴图片链接 https://…">
-          <button id="add-image-url" class="button button--secondary" type="button">添加链接</button>
+            autocomplete="off" placeholder="或粘贴图片链接 http(s)://…">
+          <button id="add-image-url" class="button image-url-add" type="button">添加链接</button>
         </div>
       </div>
-      <p class="form-hint">支持 JPEG、PNG、WebP、GIF，单张不超过 5 MB；图片链接只接受 http 或 https。</p>
-      <p id="image-error" class="form-error" role="alert"></p>
-      <div id="image-preview" class="image-grid" aria-label="已选择的图片" hidden></div>
     </section>
 
-    <fieldset class="visibility-fieldset">
+    <section class="compose-card compose-text" aria-labelledby="publish-text-title">
+      <div class="composer-head">
+        <img class="composer-avatar" alt="">
+        <div class="composer-meta">
+          <strong class="composer-name" id="publish-text-title"></strong>
+          <span id="publish-content-help">分享校园里的新鲜事</span>
+        </div>
+      </div>
+      <label class="visually-hidden" for="publish-content">动态正文</label>
+      <textarea id="publish-content" class="composer-textarea" name="content"
+        maxlength="${POST_LIMITS.contentMaxLength}"
+        placeholder="写下这一刻的想法…" aria-describedby="publish-content-help"></textarea>
+      <div class="compose-text-foot">
+        <span id="content-counter" class="content-counter">0 / ${POST_LIMITS.contentMaxLength}</span>
+      </div>
+    </section>
+
+    <fieldset class="compose-card visibility-fieldset">
       <legend>谁可以看</legend>
       <div class="visibility-options">
         <label class="visibility-option">
@@ -82,11 +93,11 @@ function createForm(viewer) {
 
     <p id="publish-error" class="form-error publish-error" role="alert"></p>
     <div class="publish-footer">
-      <span id="content-counter" class="content-counter">0 / ${POST_LIMITS.contentMaxLength}</span>
-      <button id="publish-submit" class="button button--primary" type="submit">发布动态</button>
+      <button id="publish-submit" class="button publish-submit" type="submit">发布动态</button>
     </div>`;
 
   form.querySelector('.composer-avatar').src = viewer.avatarUrl;
+  form.querySelector('.composer-name').textContent = viewer.nickname;
   return form;
 }
 
@@ -125,7 +136,6 @@ export async function publishPage() {
   function renderImages() {
     const atLimit = images.length >= POST_LIMITS.maxImages;
     imagePreview.replaceChildren();
-    imagePreview.hidden = images.length === 0;
     imageCount.textContent = `${images.length} / ${POST_LIMITS.maxImages}`;
     fileInput.disabled = atLimit;
     filePicker.classList.toggle('is-disabled', atLimit);
@@ -154,6 +164,7 @@ export async function publishPage() {
       tile.append(preview, remove);
       imagePreview.append(tile);
     });
+    if (!atLimit) imagePreview.append(filePicker);
     updateUrlButton();
   }
 
