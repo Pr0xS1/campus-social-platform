@@ -92,7 +92,7 @@
   padding: 8px;
   background: #f3f3f5;
   color: #8b8b92;
-  content: "无法加载预览";
+  content: attr(data-error);
   font-size: 13px;
   text-align: center;
 }

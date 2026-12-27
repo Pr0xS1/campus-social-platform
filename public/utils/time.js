@@ -1,3 +1,5 @@
+import { language } from '../services/preferenceService.js';
+
 function toDate(value) {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -9,6 +11,13 @@ export function formatRelativeTime(value, now = Date.now()) {
   if (!date) return '';
   const difference = Math.max(0, now - date.getTime());
   const minutes = Math.floor(difference / 60_000);
+  if (language() === 'en-US') {
+    if (!minutes) return 'Just now';
+    if (minutes >= 7 * 1440) return formatShortDate(date, new Date(now));
+    const [amount, unit] = minutes < 60 ? [minutes, 'minute']
+      : minutes < 1440 ? [Math.floor(minutes / 60), 'hour'] : [Math.floor(minutes / 1440), 'day'];
+    return new Intl.RelativeTimeFormat('en-US').format(-amount, unit);
+  }
   if (minutes < 1) return '刚刚';
   if (minutes < 60) return `${minutes}分钟前`;
   const hours = Math.floor(minutes / 60);
@@ -21,6 +30,11 @@ export function formatRelativeTime(value, now = Date.now()) {
 export function formatShortDate(value, now = new Date()) {
   const date = toDate(value);
   if (!date) return '';
+  if (language() === 'en-US') {
+    return date.toLocaleDateString('en-US', {
+      month: 'short', day: 'numeric', year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    });
+  }
   const monthDay = `${date.getMonth() + 1}月${date.getDate()}日`;
   if (date.getFullYear() === now.getFullYear()) return monthDay;
   return `${date.getFullYear()}年${monthDay}`;
@@ -30,6 +44,9 @@ export function formatShortDate(value, now = new Date()) {
 export function formatDateTime(value) {
   const date = toDate(value);
   if (!date) return '';
+  if (language() === 'en-US') {
+    return date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  }
   const pad = (number) => String(number).padStart(2, '0');
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 `
     + `${pad(date.getHours())}:${pad(date.getMinutes())}`;

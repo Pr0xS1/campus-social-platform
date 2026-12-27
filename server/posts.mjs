@@ -1,3 +1,4 @@
+import { readPreview } from './image-preview.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -37,8 +38,41 @@ const MIME_BY_EXTENSION = Object.freeze({
 const POST_COLUMNS = `p.id, p.authorId, p.content, p.visibility, p.createdAt,
   u.nickname, u.avatarUrl,
   (SELECT COUNT(*) FROM likes lk WHERE lk.postId = p.id) AS likeCount,
-  (SELECT COUNT(*) FROM comments cm WHERE cm.postId = p.id) AS commentCount`;
-const POST_SELECT = `SELECT ${POST_COLUMNS}`;
+  (SELECT COUNT(*) FROM comments cm WHERE cm.postId = p.id AND cm.deletedAt IS NULL) AS commentCount`;
+// 操作栏取访问者状态，独立于动态作者及主页主人。游客绑定 null。
+const VIEWER_FLAGS = `EXISTS(SELECT 1 FROM likes WHERE postId=p.id AND userId=?) AS likedByMe,
+  EXISTS(SELECT 1 FROM bookmarks WHERE postId=p.id AND userId=?) AS bookmarkedByMe`;
+const POST_SELECT = `SELECT ${POST_COLUMNS}, ${VIEWER_FLAGS}`;
+
+// 仅引用直接上级，避免把整条回复链嵌套进每一条评论。
+const REPLY_COLUMNS = `c.parentId, c.rootId, target.deletedAt AS targetDeletedAt,
+  target.content AS targetContent, recipient.id AS targetAuthorId,
+  recipient.nickname AS targetNickname, recipient.avatarUrl AS targetAvatarUrl`;
+const REPLY_JOINS = `LEFT JOIN comments target ON target.id = c.parentId AND target.postId = c.postId
+  LEFT JOIN users recipient ON recipient.id = target.authorId AND target.deletedAt IS NULL`;
+const COMMENT_SELECT = `SELECT c.id, c.postId, c.content, c.createdAt, c.deletedAt,
+    u.id AS authorId, u.nickname, u.avatarUrl, ${REPLY_COLUMNS}
+  FROM comments c JOIN users u ON u.id = c.authorId ${REPLY_JOINS}`;
+
+function commentContext(row) {
+  const { parentId, rootId } = row;
+  let replyTo = null;
+  if (parentId !== null) {
+    replyTo = { id: parentId, deletedAt: row.targetDeletedAt };
+    if (row.targetDeletedAt === null) {
+      replyTo.content = row.targetContent;
+      replyTo.author = { id: row.targetAuthorId, nickname: row.targetNickname, avatarUrl: row.targetAvatarUrl };
+    }
+  }
+  return { parentId, rootId, replyTo };
+}
+
+function commentFromRow(row) {
+  return {
+    id: row.id, author: authorFromRow(row), content: row.content,
+    createdAt: row.createdAt, ...commentContext(row),
+  };
+}
 
 function validation(message) {
   return new HttpError(400, 'VALIDATION_ERROR', message);
@@ -184,18 +218,19 @@ export function createPosts(db, { uploadDir }) {
       likeCount: Number(row.likeCount) || 0,
       commentCount: Number(row.commentCount) || 0,
       likedByMe: viewerId == null ? false : Boolean(row.likedByMe),
+      bookmarkedByMe: Boolean(row.bookmarkedByMe),
       createdAt: row.createdAt,
     };
   }
 
-  function listPosts({ viewerId = null, authorId = null, cursor = null, limit = POST_LIMITS.defaultPageSize }) {
-    const likedSql = viewerId == null
-      ? '0 AS likedByMe'
-      : 'EXISTS(SELECT 1 FROM likes me WHERE me.postId = p.id AND me.userId = ?) AS likedByMe';
-    const params = [];
-    if (viewerId != null) params.push(viewerId);
+  function listPosts({ followingOnly = false, viewerId = null, authorId = null, cursor = null, limit = POST_LIMITS.defaultPageSize }) {
+    const params = [viewerId, viewerId];
     const where = [];
-    if (viewerId == null) {
+    if (followingOnly) {
+      where.push("p.visibility = 'public' AND u.banned = 0");
+      where.push('EXISTS (SELECT 1 FROM follows f WHERE f.followerId=? AND f.followeeId=p.authorId)');
+      params.push(viewerId);
+    } else if (viewerId == null) {
       where.push("p.visibility = 'public'");
     } else {
       where.push("(p.visibility = 'public' OR p.authorId = ?)");
@@ -209,7 +244,7 @@ export function createPosts(db, { uploadDir }) {
       where.push('(p.createdAt < ? OR (p.createdAt = ? AND p.id < ?))');
       params.push(cursor.createdAt, cursor.createdAt, cursor.id);
     }
-    const rows = db.prepare(`${POST_SELECT}, ${likedSql}
+    const rows = db.prepare(`${POST_SELECT}
       FROM posts p JOIN users u ON u.id = p.authorId
       WHERE ${where.join(' AND ')}
       ORDER BY p.createdAt DESC, p.id DESC
@@ -223,28 +258,44 @@ export function createPosts(db, { uploadDir }) {
     };
   }
 
+  function readThread(postId) {
+    const rows = db.prepare(`${COMMENT_SELECT}
+      WHERE c.postId=? ORDER BY c.createdAt ASC, c.id ASC`).all(postId);
+    const comments = [];
+    const removed = new Map();
+    for (const row of rows) {
+      if (row.deletedAt === null) {
+        comments.push(commentFromRow(row));
+      } else {
+        const { id, parentId, rootId, createdAt, deletedAt } = row;
+        removed.set(id, { id, parentId, rootId, createdAt, deletedAt });
+      }
+    }
+    // 仅保留有效回复所需的已删除祖先。占位单独返回，不影响旧页面的评论数和作者链接。
+    const needed = new Set();
+    for (const comment of comments) {
+      let parent = removed.get(comment.parentId);
+      while (parent && !needed.has(parent.id)) {
+        needed.add(parent.id);
+        parent = removed.get(parent.parentId);
+      }
+    }
+    const deletedComments = [...removed.values()].filter(row => needed.has(row.id));
+    return { comments, deletedComments };
+  }
+
   function getPostDetail(postId, viewerId) {
     const stored = findPost(postId);
     if (!stored || !isVisible(stored, viewerId)) return null;
-    const likedSql = viewerId == null
-      ? '0 AS likedByMe'
-      : 'EXISTS(SELECT 1 FROM likes me WHERE me.postId = p.id AND me.userId = ?) AS likedByMe';
-    const params = viewerId == null ? [postId] : [viewerId, postId];
-    const row = db.prepare(`${POST_SELECT}, ${likedSql}
+    const params = [viewerId, viewerId, postId];
+    const row = db.prepare(`${POST_SELECT}
       FROM posts p JOIN users u ON u.id = p.authorId WHERE p.id=?`).get(...params);
     if (!row) return null;
-    const comments = db.prepare(`SELECT c.id, c.content, c.createdAt,
-        u.id AS authorId, u.nickname, u.avatarUrl
-      FROM comments c JOIN users u ON u.id = c.authorId
-      WHERE c.postId=? ORDER BY c.createdAt ASC, c.id ASC`).all(postId).map((comment) => ({
-      id: comment.id,
-      author: authorFromRow(comment),
-      content: comment.content,
-      createdAt: comment.createdAt,
-    }));
+    const thread = readThread(postId);
     return {
       ...summaryFromRow(row, readImageMap([row.id]), viewerId),
-      comments,
+      ...thread,
+      commentCount: thread.comments.length,
     };
   }
 
@@ -253,15 +304,32 @@ export function createPosts(db, { uploadDir }) {
     return Number(row.likeCount) || 0;
   }
 
-  function listMyLikes(viewerId, cursor, limit) {
-    const params = [viewerId, viewerId];
+  function activityCounts(ownerId, privateOwner) {
+    const visible = "(p.visibility='public' OR p.authorId=?)";
+    const count = (from, owner) => db.prepare(
+      `SELECT COUNT(*) AS n FROM ${from} WHERE ${owner}=? AND ${visible}`
+    ).get(ownerId, privateOwner).n;
+    const { comments, replies } = db.prepare(`SELECT COUNT(*) AS comments, COUNT(c.parentId) AS replies
+      FROM comments c JOIN posts p ON p.id=c.postId
+      WHERE c.authorId=? AND c.deletedAt IS NULL AND ${visible}`).get(ownerId, privateOwner);
+    const counts = {
+      notes: count('posts p', 'p.authorId'), comments, replies,
+      likes: count('likes l JOIN posts p ON p.id=l.postId', 'l.userId'),
+    };
+    if (privateOwner) counts.bookmarks = count('bookmarks b JOIN posts p ON p.id=b.postId', 'b.userId');
+    return counts;
+  }
+
+  function listReactions({ ownerId, viewerId, privateOwner, cursor, limit }, bookmark) {
+    const table = bookmark ? 'bookmarks' : 'likes';
+    const params = [viewerId, viewerId, ownerId, privateOwner];
     let after = '';
     if (cursor) {
       after = ' AND (mine.createdAt < ? OR (mine.createdAt = ? AND p.id < ?))';
       params.push(cursor.createdAt, cursor.createdAt, cursor.id);
     }
-    const rows = db.prepare(`${POST_SELECT}, 1 AS likedByMe, mine.createdAt AS likedAt
-      FROM likes mine JOIN posts p ON p.id = mine.postId JOIN users u ON u.id = p.authorId
+    const rows = db.prepare(`${POST_SELECT}, mine.createdAt AS savedAt
+      FROM ${table} mine JOIN posts p ON p.id = mine.postId JOIN users u ON u.id = p.authorId
       WHERE mine.userId=? AND (p.visibility='public' OR p.authorId=?)
       ${after}
       ORDER BY mine.createdAt DESC, p.id DESC
@@ -271,21 +339,26 @@ export function createPosts(db, { uploadDir }) {
     const images = readImageMap(pageRows.map((row) => row.id));
     return {
       items: pageRows.map((row) => summaryFromRow(row, images, viewerId)),
-      nextCursor: hasMore ? encodeCursor({ createdAt: pageRows[pageRows.length - 1].likedAt, id: pageRows[pageRows.length - 1].id }) : null,
+      nextCursor: hasMore ? encodeCursor({ createdAt: pageRows[pageRows.length - 1].savedAt, id: pageRows[pageRows.length - 1].id }) : null,
     };
   }
 
-  function listMyComments(viewerId, cursor, limit) {
-    const params = [viewerId, viewerId];
+  function listComments({ ownerId, viewerId, privateOwner, cursor, limit }, type) {
+    if (!['all', 'post', 'reply'].includes(type)) throw validation('评论分类应为 all、post 或 reply');
+    const category = type === 'post' ? 'AND c.parentId IS NULL'
+      : type === 'reply' ? 'AND c.parentId IS NOT NULL' : '';
+    const params = [viewerId, viewerId, ownerId, privateOwner];
     let after = '';
     if (cursor) {
       after = ' AND (c.createdAt < ? OR (c.createdAt = ? AND c.id < ?))';
       params.push(cursor.createdAt, cursor.createdAt, cursor.id);
     }
     const rows = db.prepare(`SELECT c.id AS commentId, c.content AS commentContent, c.createdAt AS commentCreatedAt,
-        ${POST_COLUMNS}, EXISTS(SELECT 1 FROM likes me WHERE me.postId = p.id AND me.userId = ?) AS likedByMe
+        ${REPLY_COLUMNS}, ${POST_COLUMNS}, ${VIEWER_FLAGS}
       FROM comments c JOIN posts p ON p.id = c.postId JOIN users u ON u.id = p.authorId
-      WHERE c.authorId=? ${after}
+      ${REPLY_JOINS}
+      WHERE c.authorId=? AND c.deletedAt IS NULL AND (p.visibility='public' OR p.authorId=?)
+        ${category} ${after}
       ORDER BY c.createdAt DESC, c.id DESC
       LIMIT ?`).all(...params, limit + 1);
     const hasMore = rows.length > limit;
@@ -296,10 +369,78 @@ export function createPosts(db, { uploadDir }) {
         id: row.commentId,
         content: row.commentContent,
         createdAt: row.commentCreatedAt,
+        ...commentContext(row),
         post: summaryFromRow(row, images, viewerId),
       })),
       nextCursor: hasMore ? encodeCursor({ createdAt: pageRows[pageRows.length - 1].commentCreatedAt, id: pageRows[pageRows.length - 1].commentId }) : null,
     };
+  }
+
+  // 请求体已读完，持有写锁期间不等待网络。校验、写入和计数使用同一个事务。
+  function writeComment(postId, viewerId, change) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const post = findPost(postId);
+      if (!post || !isVisible(post, viewerId)) {
+        throw new HttpError(404, 'NOT_FOUND', '动态不存在或不可见');
+      }
+      const result = change();
+      const { commentCount } = db.prepare(`SELECT COUNT(*) AS commentCount FROM comments
+        WHERE postId=? AND deletedAt IS NULL`).get(postId);
+      db.exec('COMMIT');
+      return { ...result, commentCount };
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  function addComment(postId, viewerId, data) {
+    const content = normalizeComment(data.content);
+    const { parentId = null, clientCommentId = null } = data;
+    if (clientCommentId !== null && (typeof clientCommentId !== 'string' || !/^[\w-]{1,100}$/.test(clientCommentId))) {
+      throw validation('评论标识无效');
+    }
+    if (parentId !== null && (typeof parentId !== 'string' || !parentId.trim() || parentId.length > 100)) {
+      throw validation('回复目标 ID 格式不正确');
+    }
+    return writeComment(postId, viewerId, () => {
+      if (clientCommentId !== null) {
+        const previous = db.prepare(`${COMMENT_SELECT} WHERE c.authorId=? AND c.clientCommentId=?`)
+          .get(viewerId, clientCommentId);
+        if (previous) {
+          if (previous.postId !== postId || previous.deletedAt || previous.content !== content || previous.parentId !== parentId) {
+            throw new HttpError(409, 'COMMENT_CONFLICT', '评论标识冲突');
+          }
+          return { comment: commentFromRow(previous) };
+        }
+      }
+      let rootId = null;
+      if (parentId !== null) {
+        const parent = db.prepare('SELECT id, rootId, deletedAt FROM comments WHERE postId=? AND id=?')
+          .get(postId, parentId);
+        if (!parent) throw new HttpError(404, 'NOT_FOUND', '回复目标不存在或不可见');
+        if (parent.deletedAt !== null) throw new HttpError(409, 'COMMENT_DELETED', '该评论已删除，无法回复');
+        rootId = parent.rootId ?? parent.id;
+      }
+      const id = randomUUID();
+      db.prepare(`INSERT INTO comments(id, postId, authorId, content, createdAt, parentId, rootId, clientCommentId)
+        VALUES(?,?,?,?,?,?,?,?)`).run(id, postId, viewerId, content, new Date().toISOString(), parentId, rootId, clientCommentId);
+      const row = db.prepare(`${COMMENT_SELECT} WHERE c.id=?`).get(id);
+      return { comment: commentFromRow(row) };
+    });
+  }
+
+  function deleteComment(postId, viewerId, id) {
+    return writeComment(postId, viewerId, () => {
+      const row = db.prepare('SELECT authorId FROM comments WHERE postId=? AND id=? AND deletedAt IS NULL')
+        .get(postId, id);
+      if (!row) throw new HttpError(404, 'NOT_FOUND', '评论不存在或已删除');
+      if (row.authorId !== viewerId) throw new HttpError(403, 'FORBIDDEN', '只能删除自己发表的评论');
+      const deletedAt = new Date().toISOString();
+      db.prepare("UPDATE comments SET content='', deletedAt=? WHERE id=?").run(deletedAt, id);
+      return { id, deletedAt };
+    });
   }
 
   async function uploadImage(req) {
@@ -362,15 +503,18 @@ export function createPosts(db, { uploadDir }) {
         if (req.method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 POST');
         return sendJson(res, 201, { data: await uploadImage(req) });
       }
-      if (path === '/api/posts') {
+      const followingOnly = path === '/api/feeds/following';
+      if (followingOnly && req.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 GET');
+      if (path === '/api/posts' || followingOnly) {
         if (req.method === 'GET') {
           if (url.searchParams.has('scope') && url.searchParams.get('scope') !== 'all') {
             throw validation('scope 只支持 all');
           }
           const authorId = url.searchParams.get('authorId') || null;
           if (authorId && authorId.length > 100) throw validation('authorId 格式不正确');
-          const viewer = optionalUser(db, req);
+          const viewer = followingOnly ? requireUser(db, req) : optionalUser(db, req);
           const page = listPosts({
+            followingOnly,
             viewerId: viewer?.id ?? null,
             authorId,
             cursor: decodeCursor(url.searchParams.get('cursor')),
@@ -399,16 +543,27 @@ export function createPosts(db, { uploadDir }) {
         }
         throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 GET 或 POST');
       }
-      if (path === '/api/me/likes') {
+      const activity = path.match(/^\/api\/(me|users\/([\w-]+))\/(likes|comments|activity-counts|bookmarks)$/);
+      if (activity) {
+        const [, scope, profileId, section] = activity;
+        const own = scope === 'me';
+        if (!own && (section === 'bookmarks' ||
+            !db.prepare('SELECT 1 FROM users WHERE id=? AND banned=0').get(profileId))) {
+          throw new HttpError(404, 'NOT_FOUND', '用户不存在或暂时无法访问');
+        }
         if (req.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 GET');
-        const user = requireUser(db, req, '请先登录后查看点赞动态');
-        const page = listMyLikes(user.id, decodeCursor(url.searchParams.get('cursor')), parseLimit(url.searchParams));
-        return sendJson(res, 200, { data: page });
-      }
-      if (path === '/api/me/comments') {
-        if (req.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 GET');
-        const user = requireUser(db, req, '请先登录后查看我的评论');
-        const page = listMyComments(user.id, decodeCursor(url.searchParams.get('cursor')), parseLimit(url.searchParams));
+        const viewerId = (own ? requireUser(db, req) : optionalUser(db, req))?.id ?? null;
+        const ownerId = own ? viewerId : profileId;
+        // 只有 /me 可包含自己的私密帖。即便本人访问公开路由也只返回公开记录。
+        const privateOwner = own ? viewerId : null;
+        if (section === 'activity-counts') {
+          return sendJson(res, 200, { data: activityCounts(ownerId, privateOwner) });
+        }
+        const options = { ownerId, viewerId, privateOwner,
+          cursor: decodeCursor(url.searchParams.get('cursor')), limit: parseLimit(url.searchParams) };
+        const page = section === 'comments'
+          ? listComments(options, url.searchParams.get('type') ?? 'all')
+          : listReactions(options, section === 'bookmarks');
         return sendJson(res, 200, { data: page });
       }
 
@@ -438,56 +593,47 @@ export function createPosts(db, { uploadDir }) {
         throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 GET 或 DELETE');
       }
 
-      const likeMatch = path.match(/^\/api\/posts\/([^/]+)\/like$/);
-      if (likeMatch) {
+      const reactionMatch = path.match(/^\/api\/posts\/([^/]+)\/(like|bookmark)$/);
+      if (reactionMatch) {
         let postId;
-        try { postId = decodeURIComponent(likeMatch[1]); } catch { throw validation('动态 ID 格式不正确'); }
+        try { postId = decodeURIComponent(reactionMatch[1]); } catch { throw validation('动态 ID 格式不正确'); }
         if (req.method !== 'PUT' && req.method !== 'DELETE') {
           throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 PUT 或 DELETE');
         }
-        const user = requireUser(db, req, '请先登录后再点赞');
+        const bookmark = reactionMatch[2] === 'bookmark';
+        const table = bookmark ? 'bookmarks' : 'likes';
+        const user = requireUser(db, req, bookmark ? '请先登录后再收藏' : '请先登录后再点赞');
         const stored = findPost(postId);
         if (!stored || !isVisible(stored, user.id)) {
           throw new HttpError(404, 'NOT_FOUND', '动态不存在或不可见');
         }
         if (req.method === 'PUT') {
-          db.prepare('INSERT OR IGNORE INTO likes(postId, userId, createdAt) VALUES(?,?,?)')
+          db.prepare(`INSERT OR IGNORE INTO ${table}(postId, userId, createdAt) VALUES(?,?,?)`)
             .run(postId, user.id, new Date().toISOString());
         } else {
-          db.prepare('DELETE FROM likes WHERE postId=? AND userId=?').run(postId, user.id);
+          db.prepare(`DELETE FROM ${table} WHERE postId=? AND userId=?`).run(postId, user.id);
         }
+        if (bookmark) return sendJson(res, 200, { data: { bookmarkedByMe: req.method === 'PUT' } });
         const likeCount = getLikeState(postId);
         return sendJson(res, 200, { data: { likedByMe: req.method === 'PUT', likeCount } });
       }
 
-      const commentsMatch = path.match(/^\/api\/posts\/([^/]+)\/comments$/);
+      const commentsMatch = path.match(/^\/api\/posts\/([^/]+)\/comments(?:\/([^/]+))?$/);
       if (commentsMatch) {
-        if (req.method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该接口只支持 POST');
-        let postId;
-        try { postId = decodeURIComponent(commentsMatch[1]); } catch { throw validation('动态 ID 格式不正确'); }
-        const user = requireUser(db, req, '请先登录后再评论');
-        const data = await readJson(req);
-        const content = normalizeComment(data.content);
-        const stored = findPost(postId);
-        if (!stored || !isVisible(stored, user.id)) {
-          throw new HttpError(404, 'NOT_FOUND', '动态不存在或不可见');
+        const deleting = commentsMatch[2] !== undefined;
+        const method = deleting ? 'DELETE' : 'POST';
+        if (req.method !== method) throw new HttpError(405, 'METHOD_NOT_ALLOWED', `该接口只支持 ${method}`);
+        let postId, commentId;
+        try {
+          postId = decodeURIComponent(commentsMatch[1]);
+          if (deleting) commentId = decodeURIComponent(commentsMatch[2]);
+        } catch {
+          throw validation('动态或评论 ID 格式不正确');
         }
-        const id = randomUUID();
-        const createdAt = new Date().toISOString();
-        db.prepare('INSERT INTO comments(id, postId, authorId, content, createdAt) VALUES(?,?,?,?,?)')
-          .run(id, postId, user.id, content, createdAt);
-        const commentCount = Number(db.prepare('SELECT COUNT(*) AS count FROM comments WHERE postId=?').get(postId).count);
-        return sendJson(res, 201, {
-          data: {
-            comment: {
-              id,
-              author: { id: user.id, nickname: user.nickname, avatarUrl: user.avatarUrl },
-              content,
-              createdAt,
-            },
-            commentCount,
-          },
-        });
+        const user = requireUser(db, req, deleting ? '请先登录后再删除评论' : '请先登录后再评论');
+        if (deleting) return sendJson(res, 200, { data: deleteComment(postId, user.id, commentId) });
+        const data = await readJson(req);
+        return sendJson(res, 201, { data: addComment(postId, user.id, data) });
       }
 
       throw new HttpError(404, 'NOT_FOUND', '接口不存在');
@@ -499,7 +645,7 @@ export function createPosts(db, { uploadDir }) {
   async function serveUpload(req, res) {
     try {
       if (req.method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', '该地址只支持 GET');
-      const pathname = new URL(req.url, 'http://litchi.local').pathname;
+      const { pathname, searchParams } = new URL(req.url, 'http://litchi.local');
       const match = pathname.match(/^\/uploads\/([0-9a-f-]+\.(?:jpg|png|webp|gif))$/i);
       if (!match) throw new HttpError(404, 'NOT_FOUND', '文件不存在');
       const record = db.prepare('SELECT userId, mime FROM uploads WHERE url=?').get(pathname);
@@ -511,17 +657,22 @@ export function createPosts(db, { uploadDir }) {
       if (!hasPublicReference && viewer?.id !== record.userId) {
         throw new HttpError(404, 'NOT_FOUND', '文件不存在');
       }
+      const download = searchParams.get('download') === '1';
+      const size = searchParams.get('size');
+      const preview = !download && (size === 'preview' || size === 'thumb');
       let data;
       try {
-        data = await readFile(join(uploadRoot, match[1]));
+        data = preview ? await readPreview(uploadRoot, match[1], size) : await readFile(join(uploadRoot, match[1]));
       } catch (error) {
         if (error.code === 'ENOENT') throw new HttpError(404, 'NOT_FOUND', '文件不存在');
         throw error;
       }
       res.writeHead(200, {
-        'Content-Type': record.mime || MIME_BY_EXTENSION['.' + match[1].split('.').pop().toLowerCase()],
+        ...(download && { 'Content-Disposition': 'attachment; filename="' + match[1] + '"' }),
+        'Content-Type': preview ? 'image/webp' : record.mime || MIME_BY_EXTENSION['.' + match[1].split('.').pop().toLowerCase()],
         'Content-Length': data.length,
-        'Cache-Control': hasPublicReference ? 'public, max-age=31536000, immutable' : 'private, no-store',
+        'Cache-Control': !hasPublicReference || download ? 'private, no-store'
+          : preview ? 'public, max-age=0, must-revalidate' : 'public, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
       });
       res.end(data);

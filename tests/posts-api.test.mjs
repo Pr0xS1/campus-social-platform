@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import { createServer } from 'node:http';
@@ -8,7 +9,7 @@ import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { createAccounts } from '../server/accounts.mjs';
 import { createApp } from '../server/app.mjs';
-import { openDatabase } from '../server/database.mjs';
+import { initializeDatabase, openDatabase } from '../server/database.mjs';
 import { createPosts, POST_LIMITS } from '../server/posts.mjs';
 
 const ADMIN_PASSWORD = 'testAdmin123';
@@ -419,6 +420,124 @@ test('评论校验、时间顺序、数量同步与可见性', async (t) => {
   assert.equal(owner.status, 201);
 });
 
+test('旧库评论原地升级，重复初始化保留原文与新回复，不能移动楼层或跨帖挂接', t => {
+  const db = openDatabase(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    DROP TABLE comments;
+    CREATE TABLE comments (
+      id TEXT PRIMARY KEY NOT NULL, postId TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      authorId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, content TEXT NOT NULL, createdAt TEXT NOT NULL
+    );
+    INSERT INTO users(id,studentId,passwordHash,nickname) VALUES('u','10000001','test','小林');
+    INSERT INTO posts(id,authorId,createdAt) VALUES('p','u','t1'),('q','u','t2');
+    INSERT INTO comments VALUES('old','p','u','原文','t3');
+  `);
+  initializeDatabase(db);
+  const insert = db.prepare(`INSERT INTO comments(id,postId,authorId,content,createdAt,parentId,rootId)
+    VALUES(?,?,'u','回复','t4',?,?)`);
+  insert.run('new','p','old','old');
+  initializeDatabase(db);
+  assert.deepEqual({ ...db.prepare("SELECT * FROM comments WHERE id='old'").get() }, {
+    id: 'old', postId: 'p', authorId: 'u', content: '原文', createdAt: 't3',
+    parentId: null, rootId: null, deletedAt: null, clientCommentId: null,
+  });
+  assert.equal(db.prepare("SELECT rootId FROM comments WHERE id='new'").get().rootId, 'old');
+  assert.throws(() => insert.run('bad','q','old','old'), /回复关系/);
+  assert.throws(() => insert.run('bad','p','new','new'), /回复关系/);
+  assert.throws(() => insert.run('bad','p',null,'old'), /回复关系/);
+  assert.throws(() => db.exec("UPDATE comments SET parentId='new' WHERE id='old'"), /不能移动/);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('多级回复继承楼层，我的评论按类别分页，删除中间层及楼主评论后保留有效回复', async t => {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const alice = await register(app, '10000111', '作者');
+  const bob = await register(app, '10000112', '留言人');
+  const post = (await publish(app, alice.cookie, {})).data;
+  const path = '/api/posts/' + post.id;
+  const comment = async (user, content, parentId) => {
+    const result = await api(app, path + '/comments', {
+      method: 'POST', cookie: user.cookie, body: { content, parentId, rootId: '忽略客户端楼层' },
+    });
+    assert.equal(result.status, 201);
+    return result.data.comment;
+  };
+  const remove = (user, id) => api(app, path + '/comments/' + id, { method: 'DELETE', cookie: user.cookie });
+  const mine = async (user, query) => (await api(app, '/api/me/comments?' + query, { cookie: user.cookie })).data;
+  const first = await comment(bob, '原楼正文', null);
+  assert.equal(first.parentId, null);
+  assert.equal(first.rootId, null);
+  const second = await comment(alice, '中间正文', first.id);
+  const third = await comment(bob, '继续回复', second.id);
+  const fourth = await comment(alice, '第四层', third.id);
+  assert.equal(fourth.rootId, first.id);
+  assert.equal(fourth.parentId, third.id);
+  assert.equal(third.replyTo.author.id, alice.user.id);
+  assert.equal(third.replyTo.content, second.content);
+  assert.equal((await mine(bob, 'type=post')).items[0].id, first.id);
+  const replies = await mine(alice, 'type=reply&limit=1');
+  const next = await mine(alice, 'type=reply&limit=1&cursor=' + replies.nextCursor);
+  assert.equal(next.nextCursor, null);
+  assert.deepEqual(new Set([replies.items[0].id, next.items[0].id]), new Set([second.id, fourth.id]));
+  assert.equal((await mine(bob, 'type=reply')).items[0].replyTo.author.nickname, '作者');
+  assert.equal((await remove(alice, second.id)).data.commentCount, 3);
+  assert.equal((await remove(bob, first.id)).data.commentCount, 2);
+  const detail = (await api(app, path)).data;
+  assert.equal(detail.commentCount, 2);
+  assert.equal(detail.comments.length, 2);
+  assert.deepEqual(new Set(detail.deletedComments.map(c => c.id)), new Set([first.id, second.id]));
+  for (const tombstone of detail.deletedComments) {
+    assert.ok(tombstone.deletedAt);
+    assert.ok(!('author' in tombstone || 'content' in tombstone));
+  }
+  assert.doesNotMatch(JSON.stringify(detail), /原楼正文|中间正文/);
+  const history = await mine(bob, 'type=all');
+  assert.equal(history.items.length, 1);
+  assert.equal(history.items[0].post.commentCount, 2);
+  assert.deepEqual(Object.keys(history.items[0].replyTo).sort(), ['deletedAt','id']);
+  assert.equal((await mine(bob, 'type=post')).items.length, 0);
+  assert.equal((await api(app, '/api/posts')).data.items[0].commentCount, 2);
+  assert.equal(app.db.prepare("SELECT COUNT(*) AS n FROM comments WHERE content='' AND deletedAt IS NOT NULL").get().n, 2);
+  const fifth = await comment(alice, '回复仍有效的子评论', third.id);
+  assert.equal(fifth.rootId, first.id);
+  await remove(alice, fifth.id);
+  await remove(alice, fourth.id);
+  assert.equal((await remove(bob, third.id)).data.commentCount, 0);
+  assert.deepEqual((await api(app, path)).data.deletedComments, []);
+  assert.equal((await api(app, path, { method: 'DELETE', cookie: alice.cookie })).status, 200);
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM comments').get().n, 0);
+});
+
+test('回复与删评校验归属、私密动态、跨帖请求和已删除目标，失败后不改变计数', async t => {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const alice = await register(app, '10000121', '作者');
+  const bob = await register(app, '10000122', '评论者');
+  const create = async visibility => '/api/posts/' + (await publish(app, alice.cookie, { visibility })).data.id + '/comments';
+  const path = await create('public');
+  const other = await create('public');
+  const secret = await create('private');
+  const reply = (where, parentId) => api(app, where, { method: 'POST', cookie: bob.cookie, body: { content: '回复', parentId } });
+  const id = (await reply(path, null)).data.comment.id;
+  const remove = (where, cookie) => api(app, where + '/' + id, { method: 'DELETE', cookie });
+  assert.equal((await remove(path)).status, 401);
+  assert.equal((await remove(path, alice.cookie)).status, 403);
+  assert.equal((await remove(other, bob.cookie)).status, 404);
+  assert.equal((await remove(secret, bob.cookie)).status, 404);
+  assert.equal((await reply(secret, id)).status, 404);
+  assert.equal((await reply(other, id)).status, 404);
+  assert.equal((await reply(path, 'missing')).status, 404);
+  for (const invalid of ['', '  ', 1, {}, []]) assert.equal((await reply(path, invalid)).status, 400);
+  assert.equal((await api(app, '/api/me/comments?type=bad', { cookie: bob.cookie })).status, 400);
+  assert.equal((await remove(path, bob.cookie)).data.commentCount, 0);
+  assert.equal((await remove(path, bob.cookie)).status, 404);
+  assert.equal((await reply(path, id)).error.code, 'COMMENT_DELETED');
+  assert.equal((await reply(path, null)).data.commentCount, 1);
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM comments').get().n, 2);
+});
+
 test('删除仅作者可用，外键级联清理图片、评论与点赞', async (t) => {
   const app = await launch();
   t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
@@ -610,4 +729,303 @@ test('我的评论与我的点赞只返回本人记录，并带原动态预览�
   await api(app, `/api/posts/${bobPublic.data.id}/like`, { method: 'DELETE', cookie: alice.cookie });
   const myLikesAfterUnlike = await api(app, '/api/me/likes', { cookie: alice.cookie });
   assert.equal(myLikesAfterUnlike.data.items.some((post) => post.id === bobPublic.data.id), false);
+});
+
+test('关注流按会话、作者和游标读取公开动态，取关后立即移除', async t => {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const a = await register(app, '30000001', '甲');
+  const b = await register(app, '30000002', '乙');
+  const c = await register(app, '30000003', '丙');
+  const feed = '/api/feeds/following';
+  const path = '/api/users/' + b.user.id + '/follow';
+  const get = async (query = '') => (await api(app, feed + query, { cookie: a.cookie })).data;
+  const one = await publish(app, b.cookie, { content: '第一条' });
+  const two = await publish(app, b.cookie, { content: '第二条' });
+  await publish(app, b.cookie, { visibility: 'private' });
+  await publish(app, c.cookie, { content: '未关注' });
+  await publish(app, a.cookie, { visibility: 'private' });
+  assert.equal((await api(app, feed)).status, 401);
+  assert.deepEqual((await get()).items, []);
+  assert.equal((await api(app, path, { method: 'PUT', cookie: a.cookie })).status, 200);
+  assert.deepEqual((await get('?authorId=' + c.user.id)).items, []);
+  assert.deepEqual((await api(app, feed, { cookie: c.cookie })).data.items, []);
+  const first = await get('?limit=1&authorId=' + b.user.id);
+  assert.ok(first.nextCursor);
+  const next = await get('?limit=1&cursor=' + encodeURIComponent(first.nextCursor));
+  assert.equal(next.nextCursor, null);
+  assert.deepEqual([first.items[0].id, next.items[0].id].sort(), [one.data.id, two.data.id].sort());
+  assert.equal((await api(app, path, { method: 'DELETE', cookie: a.cookie })).status, 200);
+  assert.deepEqual((await get()).items, []);
+  assert.equal((await api(app, '/api/posts?authorId=' + b.user.id)).data.items.length, 2);
+});
+
+test('预览按长边等比缩小，缓存和原图下载遵守上传权限', async (t) => {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const { cookie } = await register(app, '10000001', '小甲');
+  const source = await sharp({ create: { width: 800, height: 1600, channels: 3, background: '#fd4571' } }).png().toBuffer();
+  const upload = await api(app, '/api/uploads', { method: 'POST', cookie, body: pngForm(source) });
+  const url = upload.data.url;
+  for (const [size, edge] of [['thumb', 480], ['preview', 1200]]) {
+    const path = url + '?size=' + size;
+    const preview = await api(app, path, { cookie });
+    assert.equal(preview.headers.get('cache-control'), 'private, no-store');
+    assert.equal(preview.headers.get('content-type'), 'image/webp');
+    const { width, height } = await sharp(preview.buffer).metadata();
+    assert.deepEqual([width, height], [edge / 2, edge]);
+    assert.equal((await api(app, path)).status, 404);
+  }
+  const post = await publish(app, cookie, { imageUrls: [url] });
+  const download = await api(app, url + '?download=1');
+  assert.match(download.headers.get('content-disposition'), /^attachment/);
+  assert.deepEqual(download.buffer, source);
+  assert.equal((await api(app, url + '?size=thumb')).status, 200);
+  await api(app, '/api/posts/' + post.data.id, { method: 'DELETE', cookie });
+  for (const query of ['?size=thumb', '?size=preview', '?download=1']) {
+    assert.equal((await api(app, url + query)).status, 404);
+  }
+  assert.deepEqual((await api(app, url, { cookie })).buffer, source);
+});
+
+test('公开主页按主人列出点赞和留言，只显示公开记录，操作状态属于访问者', async t => {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const a = await register(app, '10910001', '阿橘');
+  const b = await register(app, '10910002', '小林');
+  const profile = '/api/users/' + a.user.id;
+  const publicPost = (await publish(app, b.cookie, { content: '公开内容' })).data.id;
+  const hidden = (await publish(app, a.cookie, { content: '保密内容', visibility: 'private' })).data.id;
+  const submit = async (id, content, parentId = null) =>
+    (await api(app, '/api/posts/' + id + '/comments', { method: 'POST', cookie: a.cookie, body: { content, parentId } })).data.comment;
+  const root = await submit(publicPost, '公开评论');
+  const reply = await submit(publicPost, '公开回复', root.id);
+  await submit(hidden, '私密评论');
+  for (const id of [publicPost, hidden]) {
+    for (const kind of ['like', 'bookmark']) {
+      assert.equal((await api(app, '/api/posts/' + id + '/' + kind, { method: 'PUT', cookie: a.cookie })).status, 200);
+    }
+  }
+  assert.deepEqual((await api(app, '/api/me/activity-counts', a)).data,
+    { notes: 1, comments: 3, replies: 1, likes: 2, bookmarks: 2 });
+  for (const viewer of [{}, a, b]) {
+    assert.deepEqual((await api(app, profile + '/activity-counts', viewer)).data,
+      { notes: 0, comments: 2, replies: 1, likes: 1 });
+    const likes = (await api(app, profile + '/likes', viewer)).data.items;
+    assert.deepEqual(likes.map(p => p.id), [publicPost]);
+    assert.equal(likes[0].likedByMe, viewer === a);
+    assert.equal(likes[0].bookmarkedByMe, viewer === a);
+    const comments = (await api(app, profile + '/comments', viewer)).data.items;
+    assert.equal(comments.length, 2);
+    assert.ok(comments.every(c => c.post.id === publicPost && c.post.bookmarkedByMe === (viewer === a)));
+    assert.equal((await api(app, profile + '/bookmarks', viewer)).status, 404);
+  }
+  const replies = async () => (await api(app, profile + '/comments?type=reply', b)).data.items;
+  assert.deepEqual((await replies()).map(c => c.id), [reply.id]);
+  assert.equal((await replies())[0].replyTo.content, '公开评论');
+  const endpoint = '/api/posts/' + publicPost;
+  for (const method of ['PUT', 'DELETE']) {
+    await api(app, endpoint + '/like', { method, cookie: b.cookie });
+    const items = (await api(app, profile + '/likes', b)).data.items;
+    assert.equal(items.length, 1);
+    assert.equal(items[0].likedByMe, method === 'PUT');
+    assert.equal(items[0].likeCount, method === 'PUT' ? 2 : 1);
+  }
+  await api(app, endpoint + '/comments/' + root.id, { method: 'DELETE', cookie: a.cookie });
+  assert.equal((await replies())[0].replyTo.content, undefined);
+  assert.equal((await api(app, profile + '/activity-counts', b)).data.comments, 1);
+  assert.deepEqual((await api(app, profile + '/comments?type=post', b)).data.items, []);
+  app.db.prepare('UPDATE users SET banned=1 WHERE id=?').run(a.user.id);
+  for (const path of ['/likes', '/comments', '/activity-counts']) {
+    assert.equal((await api(app, profile + path, b)).status, 404);
+  }
+});
+
+test('私人收藏与点赞独立，分页幂等、撤销重存、删帖清理和旧库重复升级', async t => {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const a = await register(app, '10920001', '甲');
+  const b = await register(app, '10920002', '乙');
+  const id = (await publish(app, a.cookie, { content: '公开' })).data.id;
+  const secret = (await publish(app, a.cookie, { visibility: 'private' })).data.id;
+  app.db.exec('DROP TABLE bookmarks');
+  initializeDatabase(app.db);
+  const save = (postId, actor, method = 'PUT') => api(app, '/api/posts/' + postId + '/bookmark', { cookie: actor.cookie, method });
+  const mine = async (user, query = '') => (await api(app, '/api/me/bookmarks' + query, user)).data;
+  assert.equal((await api(app, '/api/me/bookmarks')).status, 401);
+  assert.equal((await save(id, {})).status, 401);
+  assert.equal((await save(secret, b)).status, 404);
+  assert.equal((await save(id, b, 'POST')).status, 405);
+  const detail = async () => (await api(app, '/api/posts/' + id, a)).data;
+  for (const [liked, saved] of [[false, false], [true, false], [true, true], [false, true]]) {
+    await api(app, '/api/posts/' + id + '/like', { cookie: a.cookie, method: liked ? 'PUT' : 'DELETE' });
+    const result = await save(id, a, saved ? 'PUT' : 'DELETE');
+    assert.deepEqual(result.data, { bookmarkedByMe: saved });
+    const post = await detail();
+    assert.deepEqual([post.likedByMe, post.bookmarkedByMe, post.likeCount], [liked, saved, Number(liked)]);
+    assert.equal(post.bookmarkCount, undefined);
+  }
+  await sleep(4);
+  await save(secret, a);
+  await save(id, a);
+  initializeDatabase(app.db);
+  const first = await mine(a, '?limit=1');
+  assert.deepEqual(first.items.map(p => p.id), [secret]);
+  const next = await mine(a, '?limit=1&cursor=' + encodeURIComponent(first.nextCursor));
+  assert.deepEqual(next.items.map(p => p.id), [id]);
+  assert.equal(next.nextCursor, null);
+  assert.equal(next.items[0].bookmarkedByMe, true);
+  assert.deepEqual((await mine(b, '?userId=' + a.user.id)).items, []);
+  for (const viewer of [a, b, {}]) {
+    const list = (await api(app, '/api/posts', viewer)).data.items;
+    assert.equal(list.find(p => p.id === id).bookmarkedByMe, viewer === a);
+  }
+  for (let i = 0; i < 2; i++) assert.deepEqual((await save(id, a, 'DELETE')).data, { bookmarkedByMe: false });
+  await save(id, a);
+  assert.deepEqual((await mine(a)).items.map(p => p.id), [id, secret]);
+  await save(id, b);
+  await api(app, '/api/posts/' + id, { method: 'DELETE', cookie: a.cookie });
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM bookmarks WHERE postId=?').get(id).n, 0);
+  assert.equal((await api(app, '/api/me/activity-counts', a)).data.bookmarks, 1);
+  assert.deepEqual((await mine(b)).items, []);
+});
+
+async function noticeSetup(t) {
+  const app = await launch();
+  t.after(async () => { await app.close(); await rm(app.directory, { recursive: true, force: true }); });
+  const a = await register(app, '10800001', '作者');
+  const b = await register(app, '10800002', '留言人');
+  const c = await register(app, '10800003', '回复人');
+  const post = (await publish(app, a.cookie, {content:'观星活动'})).data;
+  const path = '/api/posts/' + post.id;
+  async function request(user, url, method='GET', body, status=200) {
+    const result = await api(app, url, {cookie:user?.cookie, method, body});
+    assert.equal(result.status, status, url + ' ' + JSON.stringify(result.error));
+    return result.data;
+  }
+  const list = (user, query='') => request(user,'/api/me/notifications' + query);
+  const counts = user => request(user, '/api/me/unread-counts');
+  const comment = async (user, content, parentId, clientCommentId) =>
+    (await request(user,path+'/comments','POST',{content,parentId,clientCommentId},201)).comment;
+  return {app,a,b,c,post,path,request,list,counts,comment};
+}
+
+test('三类通知只提醒直接对象，自己的互动和收藏静默，评论同一请求只写一次', async t => {
+  const {a,b,c,path,request,list,comment,counts} = await noticeSetup(t);
+  await request(a,path+'/like','PUT');
+  await request(b,path+'/bookmark','PUT');
+  const own = await comment(a,'补充说明');
+  await comment(a,'作者自回',own.id);
+  assert.equal((await counts(a)).notifications,0);
+  await request(b,path+'/like','PUT');
+  await request(b,path+'/like','PUT');
+  const [first,retry] = await Promise.all([comment(b,'几点见？',null,'key-1'),comment(b,'几点见？',null,'key-1')]);
+  assert.equal(first.id,retry.id);
+  await request(b,path+'/comments','POST',{content:'别的内容',clientCommentId:'key-1'},409);
+  await request(b,path+'/comments','POST',{content:'无效',clientCommentId:' '},400);
+  const second = await comment(c,'六点',first.id,'key-1');
+  const third = await comment(a,'对的',second.id);
+  await comment(b,'我补充一句',first.id);
+  assert.deepEqual((await list(a)).items.map(n=>n.type), ['comment','like']);
+  const reply = (await list(b)).items[0];
+  assert.equal(reply.type,'reply');
+  assert.equal(reply.actor.id,c.user.id);
+  assert.equal(reply.commentId,second.id);
+  assert.equal(reply.parent.content,'几点见？');
+  const deeper = (await list(c)).items[0];
+  assert.equal(deeper.commentId,third.id);
+  assert.equal(deeper.rootId,first.id);
+  assert.equal(deeper.parent.content,'六点');
+  assert.deepEqual(await Promise.all([a,b,c].map(async user=>(await counts(user)).notifications)),[2,1,1]);
+  await comment(b,'直接回复楼主',own.id);
+  assert.equal((await counts(a)).notifications,3);
+  assert.equal((await list(a,'?type=comments')).items[0].type,'reply');
+});
+
+test('通知权限、分类分页、已读幂等与快照边界，私信请求数互不影响', async t => {
+  const {a,b,c,path,request,list,comment,counts} = await noticeSetup(t);
+  const base='/api/me/notifications';
+  await request(null,base,'GET',undefined,401);
+  await request(a,base+'?type=bad','GET',undefined,400);
+  await request(a,base+'?cursor=bad','GET',undefined,400);
+  await request(a,base+'/read-all','PUT',{},400);
+  await request(b,'/api/me/chats/'+a.user.id+'/messages','POST',{kind:'text',text:'打招呼',clientMessageId:'hello'});
+  await request(b,path+'/like','PUT');
+  await comment(b,'第一条');
+  await comment(c,'第二条');
+  const first = await list(a,'?type=comments&limit=1');
+  const next = await list(a,'?type=comments&cursor='+first.nextCursor);
+  assert.equal(first.items[0].content,'第二条');
+  assert.equal(next.items[0].content,'第一条');
+  assert.equal(next.nextCursor,null);
+  const read = base+'/'+first.items[0].id+'/read';
+  await request(c,read,'PUT',{},404);
+  await request(null,read,'PUT',{},401);
+  await request(a,read,'PUT',{});
+  const timestamp = (await list(a)).items[0].readAt;
+  await request(a,read,'PUT',{});
+  assert.ok(timestamp);
+  assert.equal((await list(a)).items[0].readAt,timestamp);
+  const snapshot = await list(a,'?type=likes');
+  assert.equal(snapshot.items.length,1);
+  assert.equal(snapshot.throughId,first.items[0].id);
+  assert.equal(snapshot.unread,2);
+  await comment(c,'点击后到达');
+  await request(b,base+'/read-all','PUT',{throughId:snapshot.throughId});
+  assert.equal((await counts(a)).notifications,3);
+  await request(a,base+'/read-all','PUT',{throughId:snapshot.throughId});
+  const remaining = (await list(a)).items.filter(n=>n.readAt===null);
+  assert.deepEqual(remaining.map(n=>n.content),['点击后到达']);
+  assert.equal((await counts(a)).requests,1);
+  assert.equal((await counts(a)).notifications,1);
+});
+
+test('撤赞、软删除及删帖清理通知，删除父级只保留子回复和占位，私密引用不可读', async t => {
+  const {app,a,b,c,path,request,list,comment,counts,post} = await noticeSetup(t);
+  await request(b,path+'/like','PUT');
+  const old = (await list(a)).items[0].id;
+  await request(b,path+'/like','DELETE');
+  assert.equal((await counts(a)).notifications,0);
+  await request(a,'/api/me/notifications/'+old+'/read','PUT',{},404);
+  await request(b,path+'/like','PUT');
+  const current = await list(a);
+  assert.equal(current.items.length,1);
+  assert.ok(current.items[0].id>old);
+  const parent = await comment(b,'要删除的父评论');
+  const child = await comment(c,'子回复',parent.id);
+  await request(b,path+'/comments/'+parent.id,'DELETE');
+  assert.equal((await counts(a)).notifications,1);
+  const replies = await list(b);
+  assert.equal(replies.unread,1);
+  assert.deepEqual(replies.items[0].parent,{deleted:true,content:null});
+  assert.doesNotMatch(JSON.stringify(replies),/要删除的父评论/);
+  app.db.prepare("UPDATE posts SET visibility='private' WHERE id=?").run(post.id);
+  assert.deepEqual((await list(b)).items,[]);
+  assert.equal((await counts(b)).notifications,0);
+  await request(b,'/api/me/notifications/'+replies.items[0].id+'/read','PUT',{},404);
+  app.db.prepare("UPDATE posts SET visibility='public' WHERE id=?").run(post.id);
+  await request(c,path+'/comments/'+child.id,'DELETE');
+  assert.equal((await counts(b)).notifications,0);
+  await request(a,path,'DELETE');
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM notifications').get().n,0);
+});
+
+test('旧库升级不会补发点赞与评论通知，重复启动保留已读和去重标识', async t => {
+  const {app,a,b,path,request,comment,list} = await noticeSetup(t);
+  app.db.exec(`DROP TRIGGER notify_like; DROP TRIGGER notify_comment;
+    DROP INDEX comments_request; ALTER TABLE comments DROP COLUMN clientCommentId;`);
+  const id = path.split('/').at(-1);
+  app.db.prepare("INSERT INTO comments(id,postId,authorId,content,createdAt) VALUES('legacy',?,?,'旧留言','t')").run(id,b.user.id);
+  app.db.prepare("INSERT INTO likes(postId,userId,createdAt) VALUES(?,?,'t')").run(id,b.user.id);
+  initializeDatabase(app.db);
+  await request(b,path+'/like','PUT');
+  assert.equal((await list(a)).items.length,0);
+  await comment(b,'新留言',null,'upgrade');
+  const item = (await list(a)).items[0];
+  await request(a,'/api/me/notifications/'+item.id+'/read','PUT',{});
+  initializeDatabase(app.db);
+  await comment(b,'新留言',null,'upgrade');
+  assert.equal((await list(a)).items.length,1);
+  assert.ok((await list(a)).items[0].readAt);
+  assert.deepEqual(app.db.prepare('PRAGMA foreign_key_check').all(),[]);
 });

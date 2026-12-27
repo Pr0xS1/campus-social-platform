@@ -1,0 +1,107 @@
+.desktop-settings { display: none; }
+.settings-trigger { display: none; }
+.settings-icon { width: 24px; height: 24px; flex-shrink: 0; }
+[data-theme="dark"] .settings-icon:not([src$="check.svg"], [src$="logout.svg"]) { filter: invert(1); }
+[data-theme="dark"] [data-preference] [src$="sun.svg"],
+html:not([data-theme="dark"]) [data-preference] [src$="moon.svg"] { display: none; }
+@media (min-width: 769px) {
+  .sidebar { display: flex; flex-direction: column; }
+  .sidebar > * { flex-shrink: 0; }
+  .desktop-settings { display: grid; gap: 8px; margin-top: auto; padding-top: 24px; }
+  .desktop-settings button {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    height: 56px;
+    gap: 16px;
+    padding: 0 18px 0 15px;
+    border-radius: 30px;
+    font: inherit;
+    font-size: 19px;
+  }
+  .desktop-settings img { width: 26px; height: 26px; }
+}
+/* 窄侧栏为较长的英文导航名称保留空间。 */
+@media (min-width: 769px) and (max-width: 960px) {
+  html:lang(en) .sidebar :is(nav a, .desktop-settings button) {
+    font-size: 17px;
+    gap: 12px;
+    padding-right: 6px;
+  }
+}
+@media (max-width: 768px) {
+  .account-info .logout { display: none; }
+  .settings-trigger {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+  }
+}
+html:has(.settings-dialog[open]) { overflow: hidden; }
+.settings-dialog {
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: none;
+  box-shadow: 0 18px 64px #0002;
+}
+.settings-dialog::backdrop { background: rgb(18 16 22 / 42%); }
+.settings-dialog header {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-height: 62px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-dialog h2 { margin: 0; font-size: 18px; font-weight: 650; }
+.settings-close {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.settings-choice {
+  width: min(380px, calc(100vw - 32px));
+  margin: auto;
+  border-radius: 20px;
+  padding-bottom: 8px;
+}
+.settings-choice header { justify-content: center; margin-bottom: 8px; }
+.settings-dialog > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  min-height: 58px;
+  padding: 12px 22px;
+  text-align: left;
+  font: inherit;
+}
+.settings-option[aria-pressed="true"] { font-weight: 600; }
+.settings-option [src$="check.svg"] { margin-left: auto; }
+.settings-drawer {
+  width: min(320px, max(75vw, 272px));
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+}
+.settings-drawer[open] { display: flex; flex-direction: column; }
+.settings-drawer > button { flex: none; }
+.setting-value { margin-left: auto; color: var(--muted); font-size: 14px; }
+.setting-value + span { color: var(--muted); font-size: 22px; }
+.settings-logout { color: var(--accent); margin-top: auto; border-top: 1px solid var(--border); }
+@media (prefers-reduced-motion: no-preference) {
+  .settings-drawer[open] { animation: slide-in .2s ease-out; }
+  @keyframes slide-in { from { transform: translateX(100%); } }
+}
+@media (hover: hover) {
+  .settings-dialog button:hover, .desktop-settings button:hover, .settings-trigger:hover { background: var(--hover); }
+}

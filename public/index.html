@@ -4,26 +4,42 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Litchi</title>
+  <script>
+    // 在样式表加载前应用偏好，避免暗色页面先闪白。
+    try {
+      const root = document.documentElement;
+      root.dataset.theme = localStorage.getItem('litchi.theme') === 'dark' ? 'dark' : 'light';
+      root.lang = localStorage.getItem('litchi.language') === 'en-US' ? 'en-US' : 'zh-CN';
+    } catch {}
+  </script>
   <link rel="icon" href="./logo/litchi.svg">
   <link rel="stylesheet" href="./styles/global.css">
   <link rel="stylesheet" href="./styles/layout.css">
   <link rel="stylesheet" href="./components/navigation/navigation.css">
+  <link rel="stylesheet" href="./components/user-search/user-search.css">
   <link rel="stylesheet" href="./components/post-card/post-card.css">
+  <link rel="stylesheet" href="./components/media/media.css">
   <link rel="stylesheet" href="./components/toast/toast.css">
   <link rel="stylesheet" href="./pages/following/following.css">
   <link rel="stylesheet" href="./styles/subpage.css">
   <link rel="stylesheet" href="./pages/publish/publish.css">
   <link rel="stylesheet" href="./pages/post/post.css">
   <link rel="stylesheet" href="./pages/account/account.css">
+  <link rel="stylesheet" href="./pages/message/message.css">
+  <link rel="stylesheet" href="./components/follow-dialog/follow-dialog.css">
+  <link rel="stylesheet" href="./components/settings/settings.css">
+  <link rel="stylesheet" href="./components/share/share.css">
+  <link rel="stylesheet" href="./pages/notification/notification.css">
+  <link rel="stylesheet" href="./styles/theme.css">
   <script type="module" src="./main.js"></script>
 </head>
 <body>
   <header class="sidebar">
-    <a class="brand" href="#/home" aria-label="Litchi 首页">
+    <a class="brand" href="#/home" data-i18n-attr="aria-label:brand">
       <img src="./logo/litchi.svg" alt="" width="48" height="48">
       <span>Litchi</span>
     </a>
-    <nav aria-label="主导航"></nav>
+    <nav data-i18n-attr="aria-label:nav"></nav>
   </header>
   <main id="page" tabindex="-1"></main>
   <noscript>请启用 JavaScript 来浏览 Litchi。</noscript>

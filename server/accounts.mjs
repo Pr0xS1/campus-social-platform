@@ -2,6 +2,8 @@ import { randomBytes, randomUUID, createHash, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { openDatabase } from './database.mjs';
 import { sessionTokenHash, sessionUser } from './auth.mjs';
+import { createMessages } from './messages.mjs';
+import { createSocial } from './social.mjs';
 
 const derive = promisify(scrypt);
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -31,9 +33,13 @@ function profile(data) {
   return [nickname.trim(), bio.trim(), JSON.stringify([...new Set(interests.map(tag => tag.trim()))]), avatarUrl];
 }
 
+function publicProfile(row) {
+  const { id, nickname, avatarUrl, bio, interests, followingCount, followerCount } = row;
+  return { id, nickname, avatarUrl, bio, interests: JSON.parse(interests), followingCount, followerCount };
+}
+
 function view(row) {
-  const { id, studentId, role, nickname, avatarUrl, bio, interests, banned } = row;
-  return { id, studentId, role, nickname, avatarUrl, bio, interests: JSON.parse(interests), banned: Boolean(banned) };
+  return { ...publicProfile(row), studentId: row.studentId, role: row.role, banned: Boolean(row.banned) };
 }
 
 async function readBody(req) {
@@ -53,8 +59,11 @@ async function readBody(req) {
 
 export async function createAccounts(filename, adminPassword) {
   const db = typeof filename === 'string' || filename instanceof URL ? openDatabase(filename) : filename;
+  const social = createSocial(db);
+  const messages = createMessages(db);
   const byId = db.prepare('SELECT * FROM users WHERE id=?');
-  const byNumber = db.prepare('SELECT * FROM users WHERE studentId=?');
+  // 旧版 demo: 占位作者不可登录。种子脚本创建的真实演示账号使用数字学号。
+  const byNumber = db.prepare("SELECT * FROM users WHERE studentId=? AND studentId NOT LIKE 'demo:%'");
   if (adminPassword && !byNumber.get('admin')) {
     db.prepare("INSERT INTO users(id,studentId,passwordHash,role,nickname) VALUES(?, 'admin', ?, 'admin', '管理员')")
       .run(randomUUID(), await passwordHash(adminPassword));
@@ -77,8 +86,12 @@ export async function createAccounts(filename, adminPassword) {
 
   async function route(req, res) {
     const path = req.url.split('?')[0].slice(4);
+    if (/^\/me\/(?:conversations|unread-counts|notifications|share-targets|chats)(?:\/|$)/.test(path)) {
+      return messages(req, path);
+    }
     const key = req.method + ' ' + path;
-    const data = req.method === 'GET' ? {} : await readBody(req);
+    const follow = path.match(/^\/users\/([\w-]+)\/follow$/);
+    const data = req.method === 'GET' || follow ? {} : await readBody(req);
     const tokenHash = sessionTokenHash(req);
     const me = sessionUser(db, tokenHash);
     const { studentId, password } = data;
@@ -117,13 +130,28 @@ export async function createAccounts(filename, adminPassword) {
       revoke(user.id);
       return null;
     }
+    if (key === 'POST /users/search') return social.searchUsers(data, me?.id);
     if (/^GET \/users\/[\w-]+$/.test(key)) {
-      const row = byId.get(path.split('/')[2]);
-      requireValue(row && !row.banned, '用户不存在', 404);
-      const { id, nickname, avatarUrl, bio, interests } = view(row);
-      return { id, nickname, avatarUrl, bio, interests };
+      const row = social.author(path.split('/')[2], me?.id);
+      return { ...publicProfile(row), followedByMe: Boolean(row.followedByMe) };
+    }
+    if (/^GET \/users\/[\w-]+\/follow-stats$/.test(key)) {
+      return social.stats(path.split('/')[2], me?.id);
+    }
+    const connections = key.match(/^GET \/users\/([\w-]+)\/(following|followers)$/);
+    if (connections && connections[1] !== 'me') {
+      const cursor = new URL(req.url, 'http://litchi.local').searchParams.get('cursor');
+      return social.listConnections(connections[1], connections[2], cursor);
     }
     requireValue(me, '请先登录', 401);
+    if (key === 'GET /users/me/following') {
+      return { items: social.listFollowing(me.id), nextCursor: null };
+    }
+    if (follow) {
+      requireValue(!req.headers.origin || req.headers.origin === 'http://' + req.headers.host, '来源无效', 403);
+      requireValue(['PUT', 'DELETE'].includes(req.method), '请求方法错误', 405);
+      return social.setFollow(me.id, follow[1], req.method === 'PUT');
+    }
     if (key === 'PATCH /users/me') {
       db.prepare('UPDATE users SET nickname=?,bio=?,interests=?,avatarUrl=? WHERE id=?')
         .run(...profile({ ...view(me), ...data }), me.id);
@@ -131,13 +159,13 @@ export async function createAccounts(filename, adminPassword) {
     }
     requireValue(me.role === 'admin', '仅管理员可操作', 403);
     if (key === 'GET /admin/users') {
-      return { items: db.prepare("SELECT * FROM users WHERE role='student' ORDER BY rowid DESC").all().map(view), nextCursor: null };
+      return { items: db.prepare("SELECT * FROM users WHERE role='student' AND studentId NOT LIKE 'demo:%' ORDER BY rowid DESC").all().map(view), nextCursor: null };
     }
     const match = path.match(/^\/admin\/users\/([\w-]+)\/(status|reset-profile|reset-code)$/);
     requireValue(match, '接口不存在', 404);
     const [, id, action] = match;
     const target = byId.get(id);
-    requireValue(target?.role === 'student', '学生不存在', 404);
+    requireValue(target?.role === 'student' && !target.studentId.startsWith('demo:'), '学生不存在', 404);
     if (action === 'status' && req.method === 'PATCH') {
       requireValue(typeof data.banned === 'boolean', '请选择账号状态');
       db.prepare('UPDATE users SET banned=? WHERE id=?').run(Number(data.banned), id);
@@ -165,7 +193,7 @@ export async function createAccounts(filename, adminPassword) {
       const status = error.status || 500;
       if (status === 500) console.error(error);
       res.writeHead(status).end(JSON.stringify({ error: {
-        code: 'HTTP_' + status, message: error.status ? error.message : '服务暂不可用'
+        code: error.status && error.code || 'HTTP_' + status, message: error.status ? error.message : '服务暂不可用'
       } }));
     }
   };

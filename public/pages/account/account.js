@@ -1,23 +1,26 @@
+import { bind, t, feedback } from '../../services/preferenceService.js';
+import { openSettings } from '../../components/settings/settings.js';
 import { accountRequest, getCurrentUser } from '../../services/sessionService.js';
-import { getMyComments, getMyLikedPosts, getPostsByAuthor } from '../../services/postService.js';
-import { renderPosts } from '../../components/post-card/post-card.js';
+import { getActivityCounts, getActivityPage } from '../../services/postService.js';
+import { createPostCard } from '../../components/post-card/post-card.js';
 import { showToast } from '../../components/toast/toast.js';
-import { getNoteTheme, getNoteTitle } from '../../utils/note.js';
-import { formatDateTime, formatRelativeTime, toDateTimeAttribute } from '../../utils/time.js';
+import { commentFilters, createProfileCommentCard } from './commentHistory.js';
+import { formatFollowerCount } from '../../utils/formatCount.js';
+import { openFollowDialog } from '../../components/follow-dialog/follow-dialog.js';
 
-const titles = { login: '登录 Litchi', register: '创建账号', forgot: '找回密码', settings: '编辑资料', admin: '账号管理' };
+const titles = { login: 'signIn', register: 'createAccount', forgot: 'forgot', settings: 'edit', admin: 'admin' };
 const logo = '/logo/litchi.svg';
 
 function field(name, label, options = '') {
-  return `<label>` + label + `<input class="text-input" name="` + name + `" ` + options + `></label>`;
+  return `<label><span data-i18n="${label}"></span><input class="text-input" name="` + name + `" ` + options + `></label>`;
 }
 
 function shell(title, back) {
   const page = document.createElement('section');
   page.className = 'subpage account';
   page.innerHTML = `<header class="subpage-heading">
-    <a class="back-link" aria-label="返回" href="#/` + back + `">‹</a><h1></h1></header>`;
-  page.querySelector('h1').textContent = title;
+    <a class="back-link" data-i18n-attr="aria-label:back" href="#/` + back + `">‹</a><h1></h1></header>`;
+  bind(page.querySelector('h1'), title);
   return page;
 }
 
@@ -43,32 +46,31 @@ function accountForm(mode, user) {
   const form = document.createElement('form');
   form.className = 'account-form';
   const numberOptions = login ? 'autocomplete="username" required' :
-    'autocomplete="username" inputmode="numeric" pattern="[0-9]{6,16}" title="6 至 16 位数字" placeholder="6 至 16 位数字" required';
-  if (login) form.innerHTML = `<img class="account-logo" src="/logo/litchi.svg" alt=""><h2>欢迎回来</h2>`;
-  if (forgot) form.innerHTML = '<p class="form-hint">请向管理员领取一次性验证码，10 分钟内有效。</p>';
+    'autocomplete="username" inputmode="numeric" pattern="[0-9]{6,16}" data-i18n-attr="title:digits placeholder:digits" required';
+  if (login) form.innerHTML = `<img class="account-logo" src="/logo/litchi.svg" alt=""><h2 data-i18n="welcome"></h2>`;
+  if (forgot) form.innerHTML = '<p class="form-hint" data-i18n="getCode"></p>';
   if (!editing) {
-    form.innerHTML += field('studentId', login ? '学号或管理员账号' : '学号', numberOptions);
-    if (forgot) form.innerHTML += field('code', '验证码', 'required autocomplete="one-time-code"');
-    form.innerHTML += `<label>` + (forgot ? '新密码' : '密码') + `<span class="password-box">
+    form.innerHTML += field('studentId', login ? 'username' : 'studentId', numberOptions);
+    if (forgot) form.innerHTML += field('code', 'code', 'required autocomplete="one-time-code"');
+    form.innerHTML += `<label><span data-i18n="${forgot ? 'newPassword' : 'password'}"></span><span class="password-box">
       <input class="text-input" type="password" name="password" required minlength="8" maxlength="128"
-        placeholder="至少 8 位" autocomplete="` + (login ? 'current-password' : 'new-password') + `">
-      <button type="button" class="toggle">显示</button></span></label>`;
+        data-i18n-attr="placeholder:minPassword" autocomplete="` + (login ? 'current-password' : 'new-password') + `">
+      <button type="button" class="toggle" data-i18n="show"></button></span></label>`;
   }
   if (login) form.innerHTML += `<div class="account-row"><label class="remember">
-    <input name="rememberMe" type="checkbox">记住我</label><a href="#/forgot">忘记密码？</a></div>`;
+    <input name="rememberMe" type="checkbox"><span data-i18n="remember"></span></label><a href="#/forgot" data-i18n="forgotLink"></a></div>`;
   if (withProfile) {
-    form.innerHTML += `<div class="avatar-picker"><img alt="头像预览">
-      <label class="button button--secondary">选择头像<input class="visually-hidden" name="photo" type="file"
+    form.innerHTML += `<div class="avatar-picker"><img data-i18n-attr="alt:previewAvatar">
+      <label class="button button--secondary"><span data-i18n="chooseAvatar"></span><input class="visually-hidden" name="photo" type="file"
         accept="image/jpeg,image/png,image/webp"></label></div>` +
-      field('nickname', '昵称', 'required maxlength="24" placeholder="大家怎么称呼你？"') +
-      `<label>个人简介<textarea class="text-input" name="bio" maxlength="160" placeholder="介绍一下自己"></textarea></label>` +
-      field('interests', '兴趣标签', 'placeholder="用逗号分隔，如摄影、跑步"');
+      field('nickname', 'nickname', 'required maxlength="24" data-i18n-attr="placeholder:nameHint"') +
+      `<label><span data-i18n="bio"></span><textarea class="text-input" name="bio" maxlength="160" data-i18n-attr="placeholder:bioHint"></textarea></label>` +
+      field('interests', 'interests', 'data-i18n-attr="placeholder:interestsHint"');
   }
-  const submitLabel = { login: '登录', register: '注册并登录', forgot: '重设密码', settings: '保存修改' };
-  form.innerHTML += `<p class="form-error" role="alert"></p><button class="button button--primary" type="submit">` +
-    submitLabel[mode] + '</button>';
-  if (login) form.innerHTML += '<p class="account-switch">还没有账号？ <a href="#/register">立即注册</a></p>';
-  if (mode === 'register') form.innerHTML += '<a class="account-switch" href="#/login">已有账号，去登录</a>';
+  const submitLabel = { login: 'login', register: 'signUp', forgot: 'resetPassword', settings: 'save' };
+  form.innerHTML += `<p class="form-error" role="alert"></p><button class="button button--primary" type="submit" data-i18n="${submitLabel[mode]}"></button>`;
+  if (login) form.innerHTML += '<p class="account-switch"><span data-i18n="needAccount"></span> <a href="#/register" data-i18n="join"></a></p>';
+  if (mode === 'register') form.innerHTML += '<a class="account-switch" href="#/login" data-i18n="already"></a>';
   const fields = form.elements;
   const error = form.querySelector('[role=alert]');
   const submit = form.querySelector('[type=submit]');
@@ -76,7 +78,8 @@ function accountForm(mode, user) {
   if (toggle) toggle.onclick = () => {
     const visible = fields.password.type === 'text';
     fields.password.type = visible ? 'password' : 'text';
-    toggle.textContent = visible ? '显示' : '隐藏';
+    toggle.dataset.i18n = visible ? 'show' : 'hide';
+    toggle.textContent = t(toggle.dataset.i18n);
   };
   let avatarUrl = user?.avatarUrl || logo;
   if (withProfile) {
@@ -88,13 +91,13 @@ function accountForm(mode, user) {
     fields.photo.onchange = async () => {
       const file = fields.photo.files[0];
       if (!file) return;
-      error.textContent = '';
+      feedback(error);
       submit.disabled = fields.photo.disabled = true;
       try {
         avatarUrl = await cropAvatar(file);
         image.src = avatarUrl;
       } catch (ex) {
-        error.textContent = ex.name === 'InvalidStateError' ? '图片无法读取，请重新选择' : ex.message;
+        feedback(error, ex.name === 'InvalidStateError' ? '图片无法读取，请重新选择' : ex.message);
       } finally {
         submit.disabled = fields.photo.disabled = false;
       }
@@ -104,7 +107,7 @@ function accountForm(mode, user) {
     event.preventDefault();
     if (submit.disabled) return;
     submit.disabled = true;
-    error.textContent = '';
+    feedback(error);
     try {
       const data = {};
       if (!editing) data.studentId = fields.studentId.value.trim();
@@ -125,9 +128,15 @@ function accountForm(mode, user) {
       }
       if (!page.isConnected) return;
       showToast({ login: '登录成功', register: '注册成功', settings: '资料已保存', forgot: '密码已重设，请登录' }[mode]);
-      location.hash = forgot ? '#/login' : '#/profile';
+      const returnId = login && new URLSearchParams(location.hash.split('?')[1]).get('user');
+      const returnTo = login && new URLSearchParams(location.hash.split('?')[1]).get('returnTo');
+      if (returnTo && /^#\/(home|following|post|user|message|notification)(\?|$)/.test(returnTo)) {
+        location.hash = returnTo;
+        return;
+      }
+      location.hash = forgot ? '#/login' : returnId ? '#/user?id=' + encodeURIComponent(returnId) : '#/profile';
     } catch (ex) {
-      error.textContent = ex.message;
+      feedback(error, ex.message);
     } finally {
       submit.disabled = false;
     }
@@ -136,27 +145,37 @@ function accountForm(mode, user) {
   return page;
 }
 
-function createProfileTabs(activeTab, counts) {
+function profileHref(profileId, tab) {
+  if (profileId) {
+    const query = new URLSearchParams({ id: profileId });
+    if (tab !== 'notes') query.set('tab', tab);
+    return '#/user?' + query;
+  }
+  return tab === 'notes' ? '#/profile' : '#/profile/' + tab;
+}
+
+function createProfileTabs(activeTab, counts, profileId) {
   const tabs = [
-    ['notes', '动态', counts.notes, '#/profile'],
-    ['comments', '评论', counts.comments, '#/profile/comments'],
-    ['likes', '点赞', counts.likes, '#/profile/likes'],
+    ['notes', 'posts', counts.notes],
+    ['comments', 'comments', counts.comments],
+    ['likes', 'likes', counts.likes],
   ];
+  if (!profileId) tabs.push(['bookmarks', 'bookmarks', counts.bookmarks]);
   const nav = document.createElement('nav');
   nav.className = 'profile-tabs';
-  nav.setAttribute('aria-label', '我的动态分类');
-  for (const [key, label, count, href] of tabs) {
+  bind(nav, profileId ? 'theirTabs' : 'profileTabs', {}, 'aria-label');
+  for (const [key, label, count] of tabs) {
     const link = document.createElement('a');
     link.className = 'profile-tab';
-    link.href = href;
+    link.href = profileHref(profileId, key);
     if (key === activeTab) link.setAttribute('aria-current', 'page');
     const title = document.createElement('span');
     title.className = 'profile-tab-label';
-    title.textContent = label;
+    bind(title, label);
     const badge = document.createElement('span');
     badge.className = 'profile-tab-count';
     badge.dataset.tabCount = key;
-    badge.textContent = String(count);
+    badge.textContent = count == null ? '–' : String(count);
     link.append(title, badge);
     nav.append(link);
   }
@@ -170,127 +189,158 @@ function createProfileEmpty({ icon, title, description, href, action, primary = 
   image.src = icon;
   image.alt = '';
   const heading = document.createElement('h3');
-  heading.textContent = title;
+  bind(heading, title);
   const text = document.createElement('p');
-  text.textContent = description;
+  bind(text, description);
   const link = document.createElement('a');
   link.href = href;
   link.className = primary ? 'button button--primary' : 'button button--secondary';
-  link.textContent = action;
+  bind(link, action);
   empty.append(image, heading, text, link);
   return empty;
 }
 
-function createProfileCommentCard(comment, user) {
-  const post = comment.post;
-  const card = document.createElement('article');
-  card.className = 'profile-comment-card';
-
-  const header = document.createElement('header');
-  header.className = 'profile-comment-head';
-  const avatar = document.createElement('img');
-  avatar.className = 'profile-comment-avatar';
-  avatar.src = user.avatarUrl;
-  avatar.alt = '';
-  const name = document.createElement('strong');
-  name.className = 'profile-comment-name';
-  name.textContent = user.nickname;
-  const time = document.createElement('time');
-  time.className = 'profile-comment-time';
-  const attribute = toDateTimeAttribute(comment.createdAt);
-  if (attribute) time.dateTime = attribute;
-  time.textContent = formatRelativeTime(comment.createdAt);
-  time.title = formatDateTime(comment.createdAt);
-  header.append(avatar, name, time);
-
-  const content = document.createElement('p');
-  content.className = 'profile-comment-text';
-  content.textContent = comment.content;
-
-  const preview = document.createElement('a');
-  preview.className = 'profile-comment-post';
-  preview.href = '#/post?id=' + encodeURIComponent(post.id);
-  let thumbnail;
-  if (post.imageUrls?.length) {
-    thumbnail = document.createElement('img');
-    thumbnail.className = 'profile-comment-thumb';
-    thumbnail.src = post.imageUrls[0];
-    thumbnail.alt = '';
-    thumbnail.loading = 'lazy';
-  } else {
-    thumbnail = document.createElement('span');
-    thumbnail.className = 'profile-comment-thumb profile-comment-thumb--text note-cover--' + getNoteTheme(post.id);
-    thumbnail.textContent = '“';
-    thumbnail.setAttribute('aria-hidden', 'true');
+function profileEmptyFor(tab, own) {
+  if (!own) {
+    const empty = document.createElement('p');
+    empty.className = 'feed-empty';
+    bind(empty, { notes: 'noPublicPosts', comments: 'noPublicComments',
+      replies: 'noPublicReplies', likes: 'noPublicLikes' }[tab]);
+    return empty;
   }
-  const info = document.createElement('span');
-  info.className = 'profile-comment-post-info';
-  const label = document.createElement('span');
-  label.className = 'profile-comment-post-label';
-  label.textContent = `来自 ${post.author?.nickname ?? '同学'} 的动态`;
-  const title = document.createElement('strong');
-  title.className = 'profile-comment-post-title';
-  title.textContent = getNoteTitle(post.content) || '图片动态';
-  info.append(label, title);
-  preview.append(thumbnail, info);
-
-  card.append(header, content, preview);
-  return card;
-}
-
-function renderProfileComments(comments, user) {
-  if (!comments.length) {
+  if (tab === 'bookmarks') {
     return createProfileEmpty({
-      icon: '/logo/comment.svg',
-      title: '还没有发表过评论',
-      description: '打开一条感兴趣的动态，在详情页留下你的第一条评论吧。',
-      href: '#/home',
-      action: '去首页逛逛',
+      icon: '/logo/bookmark.svg', title: 'noBookmarks', description: 'noBookmarksBody',
+      href: '#/home', action: 'browse',
     });
   }
-  const list = document.createElement('section');
-  list.className = 'profile-comments';
-  list.setAttribute('aria-label', '我的评论');
-  list.append(...comments.map((comment) => createProfileCommentCard(comment, user)));
-  return list;
-}
-
-function profileEmptyFor(tab) {
-  if (tab === 'comments') {
+  if (tab === 'comments' || tab === 'replies') {
     return createProfileEmpty({
       icon: '/logo/comment.svg',
-      title: '还没有发表过评论',
-      description: '打开一条感兴趣的动态，在详情页留下你的第一条评论吧。',
+      title: tab === 'replies' ? 'noReplies' : 'noComments',
+      description: tab === 'replies' ? 'noRepliesBody' : 'noCommentsBody',
       href: '#/home',
-      action: '去首页逛逛',
+      action: 'browse',
     });
   }
   if (tab === 'likes') {
     return createProfileEmpty({
       icon: '/logo/like.svg',
-      title: '还没有点赞过动态',
-      description: '遇到喜欢的校园瞬间，就为它点亮一颗小爱心吧。',
+      title: 'noLikes',
+      description: 'noLikesBody',
       href: '#/home',
-      action: '去首页逛逛',
+      action: 'browse',
     });
   }
   return createProfileEmpty({
     icon: '/logo/publish.svg',
-    title: '还没有发布动态',
-    description: '把此刻的校园生活记录下来，发布你的第一条图文笔记吧。',
+    title: 'noNotes',
+    description: 'noNotesBody',
     href: '#/publish',
-    action: '发布第一条动态',
+    action: 'firstPost',
     primary: true,
   });
 }
 
-async function profilePage(user, activeTab = 'notes') {
-  const page = shell('个人主页', 'home');
+function bindFollowStats(info, user, own, viewer) {
+  const path = '/users/' + encodeURIComponent(user.id);
+  const button = info.querySelector('.follow-toggle');
+  const followers = info.querySelector('.follower-count');
+  let counts = user;
+  let dialog;
+  for (const trigger of info.querySelectorAll('[data-connections]')) {
+    trigger.onclick = () => {
+      dialog = openFollowDialog(user, trigger.dataset.connections, counts, viewer?.id);
+    };
+  }
+  let followed = false;
+  let pending = false;
+  let version = 0;
+
+  function paint(stats) {
+    counts = stats;
+    dialog?.updateCounts(stats);
+    info.querySelector('.following-count').textContent = stats.followingCount ?? 0;
+    followers.textContent = formatFollowerCount(stats.followerCount);
+    followers.title = String(stats.followerCount ?? 0);
+    if (!button) return;
+    followed = Boolean(stats.followedByMe);
+    bind(button, followed ? 'unfollow' : 'follow');
+    button.classList.toggle('button--primary', !followed);
+    button.classList.toggle('button--secondary', followed);
+  }
+
+  async function refresh() {
+    if (!info.isConnected) {
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      return;
+    }
+    if (pending || document.hidden) return;
+    const current = ++version;
+    try {
+      const stats = await accountRequest(path + '/follow-stats');
+      if (info.isConnected && current === version) paint(stats);
+    } catch {
+      // 短暂断网时保留最后确认的数据，下一次同步重试。
+    }
+  }
+
+  paint(user);
+  const timer = setInterval(refresh, 5000);
+  window.addEventListener('focus', refresh);
+  if (own) return;
+  button.onclick = async () => {
+    if (pending) return;
+    if (!viewer) {
+      location.hash = '#/login?user=' + encodeURIComponent(user.id);
+      return;
+    }
+    pending = true;
+    ++version;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      const stats = await accountRequest(path + '/follow', {}, followed ? 'DELETE' : 'PUT');
+      if (info.isConnected) paint(stats);
+    } catch (error) {
+      if (!info.isConnected) return;
+      showToast(error.message, { type: 'error' });
+      if (error.status === 401) location.hash = '#/login?user=' + encodeURIComponent(user.id);
+    } finally {
+      pending = false;
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  };
+}
+
+async function profilePage(user, viewer, activeTab = 'notes') {
+  const own = user.id === viewer?.id;
+  const page = shell(own ? 'profile' : () => t('userProfile', { name: user.nickname }), 'home');
+  const returnTo = new URLSearchParams(location.hash.split('?')[1]).get('returnTo');
+  if (/^#\/notification(?:\?type=(?:all|likes|comments))?$/.test(returnTo)) {
+    page.querySelector('.back-link').href = returnTo;
+  }
+  if (history.state?.fromSearch) {
+    const back = page.querySelector('.back-link');
+    back.href = '#/search';
+    back.dataset.i18nAttr = 'aria-label:backToSearch';
+    back.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      history.back();
+    };
+  }
   page.classList.add('account-profile');
   const info = document.createElement('div');
   info.className = 'account-info';
-  info.innerHTML = `<div class="account-row"><img alt="头像"><a class="button button--secondary" href="#/settings">编辑资料</a>
-    <button class="logout">退出登录</button></div><h2></h2><p class="bio"></p><div class="tags"></div>`;
+  info.innerHTML = `<div class="account-row"><img data-i18n-attr="alt:avatar"></div>
+    <h2></h2><p class="bio"></p><div class="tags"></div>
+    <div class="follow-stats" aria-live="polite">
+      <button type="button" data-connections="following" aria-haspopup="dialog"><strong class="following-count"></strong> <span data-i18n="following"></span></button>
+      <button type="button" data-connections="followers" aria-haspopup="dialog"><strong class="follower-count"></strong> <span data-i18n="followers"></span></button>
+    </div>`;
   info.querySelector('img').src = user.avatarUrl;
   info.querySelector('h2').textContent = user.nickname;
   info.querySelector('.bio').textContent = user.bio;
@@ -299,70 +349,191 @@ async function profilePage(user, activeTab = 'notes') {
     chip.textContent = tag;
     info.querySelector('.tags').append(chip);
   }
-  info.querySelector('.logout').onclick = async () => {
-    try {
-      await accountRequest('/auth/logout', {});
-      location.hash = '#/home';
-    } catch (ex) { showToast(ex.message); }
-  };
-  if (user.role === 'admin') info.insertAdjacentHTML('beforeend', '<a class="manage" href="#/admin">管理学生账号 ›</a>');
-  const [posts, comments, likedPosts] = await Promise.all([
-    getPostsByAuthor(user.id),
-    getMyComments(),
-    getMyLikedPosts(),
-  ]);
-  const tabs = createProfileTabs(activeTab, {
-    notes: posts.length,
-    comments: comments.length,
-    likes: likedPosts.length,
-  });
-  page.append(info, tabs);
-
-  if (activeTab === 'comments') {
-    page.append(renderProfileComments(comments, user));
-    return page;
+  if (own) {
+    info.querySelector('.account-row').insertAdjacentHTML('beforeend', `
+      <a class="button button--secondary" href="#/settings" data-i18n="edit"></a>
+      <button class="logout" data-i18n="logout"></button>
+      <button type="button" class="settings-trigger" aria-haspopup="dialog" data-i18n-attr="aria-label:settings">
+        <img class="settings-icon" src="/logo/settings.svg" alt="">
+      </button>`);
+    const logout = async () => {
+      try {
+        await accountRequest('/auth/logout', {});
+        location.hash = '#/home';
+      } catch (ex) { showToast(ex.message); }
+    };
+    info.querySelector('.logout').onclick = logout;
+    info.querySelector('.settings-trigger').onclick = () => openSettings(logout);
+    if (user.role === 'admin') info.insertAdjacentHTML('beforeend', '<a class="manage" href="#/admin" data-i18n="manage"></a>');
+  } else {
+    info.insertAdjacentHTML('beforeend', `
+      <div class="profile-actions">
+        <a class="button button--secondary direct-message" data-i18n="directMessage"></a>
+        <button type="button" class="button follow-toggle"></button>
+      </div>`);
+    info.querySelector('.direct-message').href = '#/message?peer=' + encodeURIComponent(user.id) + '&from=profile';
   }
-  if (activeTab === 'likes' && !likedPosts.length) {
-    page.append(profileEmptyFor('likes'));
-    return page;
-  }
-  if (activeTab === 'notes' && !posts.length) {
-    page.append(profileEmptyFor('notes'));
-    return page;
-  }
-
-  let likesTotal = likedPosts.length;
-  let feed = null;
-  function handleLikeChange({ post, liked }) {
-    likesTotal = Math.max(0, likesTotal + (liked ? 1 : -1));
-    const count = tabs.querySelector('[data-tab-count="likes"]');
-    if (count) count.textContent = String(likesTotal);
-    if (activeTab !== 'likes' || liked || !feed) return;
-    const card = [...feed.querySelectorAll('.note-card')].find((item) => item.dataset.postId === String(post.id));
-    card?.remove();
-    if (!feed.querySelector('.note-card')) {
-      const empty = profileEmptyFor('likes');
-      feed.replaceWith(empty);
-      feed = null;
-    }
-  }
-
-  feed = renderPosts(activeTab === 'notes' ? posts : likedPosts, { onLikeChange: handleLikeChange });
-  page.append(feed);
+  bindFollowStats(info, user, own, viewer);
+  page.append(info);
+  mountActivity(page, user, own, activeTab, viewer?.id);
   return page;
 }
 
+// 只保留返回位置，返回时重新获取访问者最新的点赞、收藏和可见范围。
+let lastVisit = null;
+
+function mountActivity(page, user, own, tab, viewerId) {
+  const profileId = own ? null : user.id;
+  let tabs = createProfileTabs(tab, {}, profileId);
+  const panel = document.createElement('section');
+  const status = document.createElement('div');
+  status.className = 'profile-status';
+  status.setAttribute('role', 'status');
+  page.append(tabs, panel, status);
+  const query = new URLSearchParams(location.hash.split('?')[1]);
+  let type = query.get('type');
+  let counts;
+  const restore = lastVisit?.hash === location.hash && lastVisit.viewerId === viewerId ? lastVisit : null;
+  lastVisit = null;
+
+  function action(label, callback, failed = false) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    bind(button, label);
+    button.onclick = callback;
+    status.replaceChildren();
+    if (failed) {
+      const message = document.createElement('span');
+      bind(message, 'listError');
+      status.append(message);
+    }
+    status.append(button);
+  }
+
+  function loading() {
+    const text = document.createElement('span');
+    bind(text, 'loading');
+    status.replaceChildren(text);
+  }
+
+  async function start() {
+    loading();
+    try {
+      counts = await getActivityCounts(profileId);
+    } catch {
+      action('retry', start, true);
+      return;
+    }
+    const updated = createProfileTabs(tab, counts, profileId);
+    tabs.replaceWith(updated);
+    tabs = updated;
+    if (!['post', 'reply'].includes(type)) {
+      type = counts.replies && counts.comments === counts.replies ? 'reply' : 'post';
+    }
+    showList(restore);
+  }
+
+  function showList(position) {
+    panel.replaceChildren();
+    if (own && tab !== 'notes') {
+      const hint = document.createElement('p');
+      hint.className = 'profile-hint';
+      bind(hint, 'visibilityHint');
+      panel.append(hint);
+    }
+    const comments = tab === 'comments';
+    if (comments) {
+      panel.className = 'profile-comments';
+      bind(panel, own ? 'myComments' : 'theirComments', {}, 'aria-label');
+      panel.append(commentFilters(counts, type, next => {
+        type = next;
+        const href = profileHref(profileId, tab) + (own ? '?' : '&') + 'type=' + type;
+        history.replaceState(history.state, '', href);
+        showList(null);
+        panel.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      }));
+    }
+    const list = document.createElement('div');
+    list.className = comments ? 'comment-history' : 'post-feed';
+    panel.append(list);
+    let cursor = null;
+    let pages = 0;
+    let busy = false;
+    const empty = () => profileEmptyFor(comments && type === 'reply' ? 'replies' : tab, own);
+
+    function changed(key, post, selected) {
+      if (!own || !panel.contains(list)) return;
+      counts[key] = Math.max(0, counts[key] + (selected ? 1 : -1));
+      tabs.querySelector('[data-tab-count="' + key + '"]').textContent = String(counts[key]);
+      if (tab !== key || selected) return;
+      for (const card of list.children) {
+        if (card.dataset.postId === post.id) { card.remove(); break; }
+      }
+      if (!list.children.length && !busy) {
+        if (cursor) more();
+        else list.append(empty());
+      }
+    }
+
+    const options = {
+      onLikeChange: ({ post, liked }) => changed('likes', post, liked),
+      onBookmarkChange: ({ post, bookmarkedByMe }) => changed('bookmarks', post, bookmarkedByMe),
+    };
+    list.addEventListener('click', event => {
+      if (event.target.closest('a[href^="#/post?"]') ||
+          (event.target.closest('.note-card') && !event.target.closest('a,button'))) {
+        lastVisit = { hash: location.hash, viewerId, pages, y: window.scrollY };
+      }
+    }, true);
+
+    async function more() {
+      if (busy) return;
+      busy = true;
+      loading();
+      try {
+        do {
+          const data = await getActivityPage({ userId: user.id, own, tab, type, cursor });
+          if (!panel.contains(list)) return;
+          for (const item of data.items) {
+            const card = comments ? createProfileCommentCard(item, user) : createPostCard(item, options);
+            for (const link of card.querySelectorAll('a[href^="#/post?"]')) {
+              link.href += '&returnTo=' + encodeURIComponent(location.hash);
+            }
+            list.append(card);
+          }
+          pages++;
+          cursor = data.nextCursor;
+        } while (cursor && pages < (position?.pages ?? 1));
+        if (!list.children.length) list.append(empty());
+        if (cursor) action('loadMore', more);
+        else status.replaceChildren();
+        if (position) {
+          const y = position.y;
+          position = null;
+          requestAnimationFrame(() => { if (list.isConnected) window.scrollTo(0, y); });
+        }
+      } catch {
+        if (panel.contains(list)) action('retry', more, true);
+      } finally {
+        busy = false;
+      }
+    }
+    more();
+  }
+  start();
+}
+
 async function adminPage() {
-  const page = shell('账号管理', 'profile');
+  const page = shell('admin', 'profile');
   const { items } = await accountRequest('/admin/users');
   const search = document.createElement('input');
   search.type = 'search';
   search.className = 'text-input student-search';
-  search.placeholder = '搜索学号或昵称';
-  search.setAttribute('aria-label', search.placeholder);
+  bind(search, 'findStudent', {}, 'placeholder');
+  bind(search, 'findStudent', {}, 'aria-label');
   const empty = document.createElement('p');
   empty.className = 'feed-empty';
-  empty.textContent = items.length ? '没有匹配的学生账号' : '暂无学生账号';
+  bind(empty, items.length ? 'noMatches' : 'noStudents');
   const list = document.createElement('div');
   page.append(search, empty, list);
   function filterStudents() {
@@ -379,31 +550,31 @@ async function adminPage() {
     const row = document.createElement('section');
     row.className = 'student';
     row.innerHTML = `<strong></strong><p></p><div class="account-row"><button data-action="status"></button>
-      <button data-action="reset-profile">重置资料</button><button data-action="reset-code">生成验证码</button></div>
+      <button data-action="reset-profile" data-i18n="resetProfile"></button><button data-action="reset-code" data-i18n="issueCode"></button></div>
       <output></output>`;
     function update() {
       row.dataset.search = (student.studentId + ' ' + student.nickname).toLowerCase();
       row.querySelector('strong').textContent = student.nickname;
-      row.querySelector('p').textContent = student.studentId + (student.banned ? ' · 已封禁' : ' · 正常');
-      row.querySelector('[data-action=status]').textContent = student.banned ? '解封' : '封禁';
+      bind(row.querySelector('p'), () => student.studentId + ' · ' + t(student.banned ? 'banned' : 'active'));
+      bind(row.querySelector('[data-action=status]'), student.banned ? 'unban' : 'ban');
       row.querySelector('[data-action=reset-code]').disabled = student.banned;
     }
     update();
     row.onclick = async event => {
       const action = event.target.dataset.action;
-      if (!action || !confirm('确定为 ' + student.nickname + ' 执行“' + event.target.textContent + '”吗？')) return;
+      if (!action || !confirm(t('adminConfirm', { name: student.nickname, action: event.target.textContent }))) return;
       const output = row.querySelector('output');
       const status = action === 'status';
       event.target.disabled = true;
       try {
         const result = await accountRequest('/admin/users/' + student.id + '/' + action,
           status ? { banned: !student.banned } : {}, status ? 'PATCH' : 'POST');
-        if (result.code) output.textContent = '一次性验证码（10 分钟有效） ' + result.code;
+        if (result.code) bind(output, 'codeValid', { code: result.code });
         else {
           student = result;
-          output.textContent = '已更新';
+          bind(output, 'updated');
         }
-      } catch (ex) { output.textContent = ex.message; }
+      } catch (ex) { feedback(output, ex.message); }
       finally {
         event.target.disabled = false;
         update();
@@ -415,10 +586,29 @@ async function adminPage() {
   return page;
 }
 
-export async function accountPage(mode) {
+export async function accountPage(mode, id, requestedTab) {
   const requestedRoute = location.hash;
   const user = await getCurrentUser();
   if (requestedRoute !== location.hash) return document.createDocumentFragment();
+  if (mode === 'user') {
+    const tab = ['comments', 'likes'].includes(requestedTab) ? requestedTab : 'notes';
+    if (user && id === user.id) {
+      const type = new URLSearchParams(location.hash.split('?')[1]).get('type');
+      location.replace(profileHref(null, tab) + (tab === 'comments' && type === 'reply' ? '?type=reply' : ''));
+      return document.createDocumentFragment();
+    }
+    if (id && /^[\w-]+$/.test(id)) {
+      try {
+        const author = await accountRequest('/users/' + id);
+        return profilePage(author, user, tab);
+      } catch (error) {
+        if (error.status !== 404) throw error;
+      }
+    }
+    const page = shell('user', 'home');
+    page.insertAdjacentHTML('beforeend', '<p class="feed-empty" data-i18n="unavailable"></p>');
+    return page;
+  }
   if (!user && !['register', 'forgot', 'login'].includes(mode)) {
     location.replace('#/login');
     return document.createDocumentFragment();
@@ -426,6 +616,6 @@ export async function accountPage(mode) {
   if (!user) return accountForm(mode);
   if (mode === 'admin' && user.role === 'admin') return adminPage();
   if (mode === 'settings') return accountForm(mode, user);
-  const tab = { 'profile-comments': 'comments', 'profile-likes': 'likes' }[mode] ?? 'notes';
-  return profilePage(user, tab);
+  const tab = { 'profile-comments': 'comments', 'profile-likes': 'likes', 'profile-bookmarks': 'bookmarks' }[mode] ?? 'notes';
+  return profilePage(user, user, tab);
 }

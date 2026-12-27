@@ -1,3 +1,5 @@
+import { mediaUrl } from '../../components/media/viewer.js';
+import { bind, feedback } from '../../services/preferenceService.js';
 import { getCurrentUser } from '../../services/sessionService.js';
 import {
   POST_LIMITS,
@@ -11,18 +13,20 @@ function createHeading() {
   const heading = document.createElement('header');
   heading.className = 'subpage-heading';
   heading.innerHTML = `
-    <a class="back-link" href="#/home" aria-label="返回首页">‹</a>
-    <h1>发布动态</h1>`;
+    <a class="back-link" href="#/home" data-i18n-attr="aria-label:backHome">‹</a>
+    <h1 data-i18n="createPost"></h1>`;
   return heading;
 }
 
 function createLoginRequired() {
   const prompt = document.createElement('p');
   prompt.className = 'login-required';
-  prompt.append('登录后才能发布动态。');
+  const hint = document.createElement('span');
+  bind(hint, 'loginPost');
+  prompt.append(hint);
   const login = document.createElement('a');
   login.href = '#/login';
-  login.textContent = '去登录';
+  bind(login, 'goLogin');
   prompt.append(login);
   return prompt;
 }
@@ -35,27 +39,27 @@ function createForm(viewer) {
     <section class="compose-card compose-media" aria-labelledby="publish-image-title">
       <div class="section-title-row">
         <div>
-          <h2 id="publish-image-title">添加图片</h2>
-          <p class="section-subtitle">用图片记录你的校园生活</p>
+          <h2 id="publish-image-title" data-i18n="addImages"></h2>
+          <p class="section-subtitle" data-i18n="imageSubtitle"></p>
         </div>
         <span id="image-count" class="image-count">0 / ${POST_LIMITS.maxImages}</span>
       </div>
-      <div id="image-preview" class="image-grid" aria-label="已选择的图片">
+      <div id="image-preview" class="image-grid" data-i18n-attr="aria-label:selectedImages">
         <label class="image-picker image-add-tile">
           <input id="publish-files" class="image-file-input" type="file"
             accept="image/jpeg,image/png,image/webp,image/gif" multiple>
           <span class="image-add-plus" aria-hidden="true">+</span>
-          <span class="image-add-label">添加图片</span>
+          <span class="image-add-label" data-i18n="addImages"></span>
         </label>
       </div>
-      <p class="form-hint image-hint">支持 JPEG、PNG、WebP、GIF，单张不超过 5 MB；图片链接只接受 http 或 https。</p>
+      <p class="form-hint image-hint" data-i18n="imageHint"></p>
       <p id="image-error" class="form-error image-error" role="alert"></p>
       <div class="image-link-box">
-        <label class="visually-hidden" for="image-url">图片链接</label>
+        <label class="visually-hidden" for="image-url" data-i18n="imageLink"></label>
         <div class="image-link-row">
           <input id="image-url" class="text-input" type="url" inputmode="url"
-            autocomplete="off" placeholder="或粘贴图片链接 http(s)://…">
-          <button id="add-image-url" class="button image-url-add" type="button" disabled>添加链接</button>
+            autocomplete="off" data-i18n-attr="placeholder:linkHint">
+          <button id="add-image-url" class="button image-url-add" type="button" disabled data-i18n="addLink"></button>
         </div>
       </div>
     </section>
@@ -65,35 +69,35 @@ function createForm(viewer) {
         <img class="composer-avatar" alt="">
         <div class="composer-meta">
           <strong class="composer-name" id="publish-text-title"></strong>
-          <span id="publish-content-help">分享校园里的新鲜事</span>
+          <span id="publish-content-help" data-i18n="shareCampus"></span>
         </div>
       </div>
-      <label class="visually-hidden" for="publish-content">动态正文</label>
+      <label class="visually-hidden" for="publish-content" data-i18n="content"></label>
       <textarea id="publish-content" class="composer-textarea" name="content"
         maxlength="${POST_LIMITS.contentMaxLength}"
-        placeholder="写下这一刻的想法…" aria-describedby="publish-content-help"></textarea>
+        data-i18n-attr="placeholder:thoughts" aria-describedby="publish-content-help"></textarea>
       <div class="compose-text-foot">
         <span id="content-counter" class="content-counter">0 / ${POST_LIMITS.contentMaxLength}</span>
       </div>
     </section>
 
     <fieldset class="compose-card visibility-fieldset">
-      <legend>谁可以看</legend>
+      <legend data-i18n="visibility"></legend>
       <div class="visibility-options">
         <label class="visibility-option">
           <input type="radio" name="visibility" value="public" checked>
-          <span><strong>公开</strong><small>所有访问 Litchi 的同学都能看到</small></span>
+          <span><strong data-i18n="public"></strong><small data-i18n="publicHint"></small></span>
         </label>
         <label class="visibility-option">
           <input type="radio" name="visibility" value="private">
-          <span><strong>仅自己可见</strong><small>只出现在你自己的动态里</small></span>
+          <span><strong data-i18n="private"></strong><small data-i18n="privateHint"></small></span>
         </label>
       </div>
     </fieldset>
 
     <p id="publish-error" class="form-error publish-error" role="alert"></p>
     <div class="publish-footer">
-      <button id="publish-submit" class="button publish-submit" type="submit">发布动态</button>
+      <button id="publish-submit" class="button publish-submit" type="submit"></button>
     </div>`;
 
   form.querySelector('.composer-avatar').src = viewer.avatarUrl;
@@ -126,11 +130,12 @@ export async function publishPage() {
   const imageCount = form.querySelector('#image-count');
   const publishError = form.querySelector('#publish-error');
   const submitButton = form.querySelector('#publish-submit');
+  bind(submitButton, 'publishSubmit');
   const images = [];
   let submitting = false;
 
   function setImageError(message = '') {
-    imageError.textContent = message;
+    feedback(imageError, message);
   }
 
   function renderImages() {
@@ -144,16 +149,17 @@ export async function publishPage() {
       const tile = document.createElement('div');
       tile.className = 'image-tile';
       const preview = document.createElement('img');
-      preview.src = image.url;
-      preview.alt = `第 ${index + 1} 张图片预览`;
+      preview.src = mediaUrl(image.url, 'thumb');
+      bind(preview, 'preview', { n: index + 1 }, 'alt');
       preview.addEventListener('error', () => {
         tile.classList.add('image-tile--broken');
-        preview.alt = '图片加载失败';
+        bind(preview, 'loadFailed', {}, 'alt');
+        bind(tile, 'previewFailed', {}, 'data-error');
       });
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'image-remove';
-      remove.setAttribute('aria-label', `移除第 ${index + 1} 张图片`);
+      bind(remove, 'remove', { n: index + 1 }, 'aria-label');
       remove.textContent = '×';
       remove.addEventListener('click', () => {
         images.splice(index, 1);
@@ -177,7 +183,7 @@ export async function publishPage() {
   }
 
   contentInput.addEventListener('input', () => {
-    publishError.textContent = '';
+    feedback(publishError);
     updateCounter();
   });
   urlInput.addEventListener('input', () => {
@@ -243,11 +249,11 @@ export async function publishPage() {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (submitting) return;
-    publishError.textContent = '';
+    feedback(publishError);
     const visibility = form.elements.visibility.value;
     submitting = true;
     submitButton.disabled = true;
-    submitButton.textContent = '发布中…';
+    bind(submitButton, 'sending');
     form.setAttribute('aria-busy', 'true');
     try {
       const created = await publishPost({
@@ -258,12 +264,12 @@ export async function publishPage() {
       showToast('动态已发布');
       location.hash = '#/post?id=' + encodeURIComponent(created.id);
     } catch (error) {
-      publishError.textContent = error?.message || '发布失败，请稍后重试';
+      feedback(publishError, error?.message || '发布失败，请稍后重试');
       if (!contentInput.value.trim() && images.length === 0) contentInput.focus();
     } finally {
       submitting = false;
       submitButton.disabled = false;
-      submitButton.textContent = '发布动态';
+      bind(submitButton, 'publishSubmit');
       form.removeAttribute('aria-busy');
     }
   });
