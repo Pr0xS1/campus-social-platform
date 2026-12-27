@@ -1,0 +1,114 @@
+.share-button { justify-content: center; min-width: 38px; }
+.share-button[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+html:has(.share-dialog[open]) { overflow: hidden; }
+.share-dialog {
+  background: var(--surface);
+  color: var(--ink);
+  width: min(440px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(660px, 84dvh);
+  margin: auto;
+  border: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 22px;
+  box-shadow: 0 18px 65px #13071933;
+}
+.share-dialog[open] { display: flex; flex-direction: column; }
+.share-dialog::backdrop { background: rgb(18 16 22 / 44%); }
+.share-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 12px 22px;
+}
+.share-dialog h2 { font-size: 19px; margin: 0; }
+.share-close { border-radius: 50%; width: 38px; height: 38px; font-size: 24px; color: var(--muted); }
+.share-dialog h3 { font-size: 13px; color: var(--muted); margin: 18px 22px 6px; font-weight: 500; }
+.share-dialog > .share-preview { margin: 0 20px; background: var(--hover); border-radius: 14px; }
+.share-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 10px; }
+.share-person {
+  display: flex;
+  align-items: center;
+  border-radius: 14px;
+  padding: 10px 12px;
+  gap: 12px;
+  cursor: pointer;
+  font-weight: 550;
+}
+.share-person img { width: 42px; height: 42px; border-radius: 50%; background: #fff1f4; object-fit: cover; }
+.share-person span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-person input { margin: 0 2px; width: 19px; height: 19px; accent-color: var(--accent); cursor: pointer; }
+.share-person:has(:checked) { background: var(--tint, #fff0f3); }
+.share-dialog footer { display: flex; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border); }
+.share-dialog footer button { flex: 1; }
+.share-status:not(:empty), .share-error:not(:empty) {
+  text-align: center;
+  padding: 12px 18px;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.share-status button { font: inherit; font-weight: 600; color: var(--accent); }
+.share-error:not(:empty) { color: var(--accent); }
+.share-preview { display: flex; align-items: center; gap: 13px; min-width: 0; padding: 14px; }
+.share-preview img {
+  width: 62px;
+  height: 62px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: none;
+  background: var(--border);
+}
+.share-preview > div { min-width: 0; }
+.share-preview strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.share-preview span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.dm-lines { grid-template-columns: minmax(0, 1fr); }
+.dm-share {
+  width: min(330px, 88%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px 16px 16px 5px;
+  overflow: hidden;
+}
+.dm-mine .dm-share { border-radius: 16px 16px 5px; background: var(--tint, #fff3f5); border-color: transparent; }
+.dm-share-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 14px;
+  border-top: 1px solid var(--border);
+  padding: 9px 0;
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.dm-share-footer::after { content: '›'; font-size: 19px; line-height: 1; }
+.dm-share-missing {
+  font-size: 14px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  color: var(--muted);
+  background: var(--hover);
+}
+@media (hover: hover) {
+  .share-close:hover, .share-person:not(:has(:checked)):hover { background: var(--hover); }
+  .dm-share:hover, .dm-mine .dm-share:hover { border-color: var(--accent); }
+  .share-button:not([aria-disabled]):hover img { opacity: 1; }
+}
+@media (max-height: 470px) {
+  .share-dialog { max-height: 96dvh; }
+  .share-dialog > .share-preview { display: none; }
+  .share-dialog h3 { margin-top: 0; }
+  .share-dialog footer { padding-block: 10px; }
+}

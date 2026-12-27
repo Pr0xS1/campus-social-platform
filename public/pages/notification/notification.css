@@ -1,0 +1,123 @@
+.notice-clear, .notice-more, .notice-status button {
+  line-height: 1.5;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 10px 0;
+}
+.notice-clear { margin-left: auto; }
+.notice-clear:disabled, .notice-more:disabled { color: var(--muted); cursor: default; }
+.notice-tabs {
+  display: flex;
+  gap: clamp(20px, 5vw, 36px);
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--border);
+}
+.notice-tabs a { position: relative; padding: 14px 0; color: var(--muted); font-weight: 600; font-size: 15px; }
+.notice-tabs a[aria-current] { color: var(--ink); }
+.notice-tabs a[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 3px;
+}
+.notice-list { overflow-anchor: none; }
+.notice-row {
+  display: flex;
+  gap: 14px;
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--border);
+}
+.notice-avatar { position: relative; margin-top: 19px; flex: none; height: fit-content; border-radius: 50%; }
+.notice-avatar img { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; background: var(--tint, #fff0f3); }
+.notice-avatar span {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--solid, var(--accent));
+}
+.notice-avatar span::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: white;
+  mask: url('/logo/comment.svg') center / contain no-repeat;
+}
+.notice-row[data-type="like"] .notice-avatar span::before { mask-image: url('/logo/like.svg'); }
+.notice-body {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 18px 0;
+  font: inherit;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.notice-heading { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; }
+.notice-heading strong, .notice-preview span, .notice-parent {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.notice-action { flex: none; }
+.notice-heading strong { max-width: 45%; font-size: 16px; color: var(--ink); }
+.notice-unread .notice-action { color: var(--ink); }
+.notice-heading time { flex: none; margin-left: auto; font-size: 13px; }
+.notice-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.notice-text {
+  margin-top: 5px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+.notice-parent { display: block; margin-top: 7px; padding-left: 10px; border-left: 3px solid var(--border); }
+.notice-preview, .notice-parent { color: var(--muted); font-size: 14px; }
+.notice-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--hover);
+  margin-top: 10px;
+}
+.notice-preview img { flex: none; width: 38px; height: 38px; border-radius: 6px; object-fit: cover; }
+.notice-more { display: block; margin: 4px auto; padding-inline: 20px; }
+.notice-status { text-align: center; color: var(--muted); font-size: 14px; }
+.notice-status:not(:empty) { padding: 20px var(--gutter); }
+.notice-status button { margin-left: 12px; }
+.notice-empty { text-align: center; padding: clamp(60px, 14vh, 150px) var(--gutter) 30px; }
+.notice-empty h2 { font-size: 20px; margin: 16px 0 8px; }
+.notice-empty p { color: var(--muted); font-size: 15px; }
+.notice-empty img { margin: auto; width: 44px; opacity: .5; }
+[data-theme="dark"] .notice-empty img { filter: invert(1); }
+@media (hover: hover) {
+  .notice-tabs a:hover { color: var(--accent); }
+  .notice-body:hover .notice-preview { background: var(--tint, #fff0f3); }
+  .notice-clear:enabled:hover, .notice-more:enabled:hover { text-decoration: underline; }
+}
+@media (max-width: 560px) {
+  .notice-page .subpage-heading { gap: 6px; }
+  .notice-page h1 { font-size: 18px; }
+  .notice-clear, .notice-heading time { font-size: 12px; }
+  .notice-tabs a { font-size: 14px; }
+  .notice-avatar img { width: 40px; height: 40px; }
+  .notice-row { gap: 11px; }
+  .notice-heading { flex-wrap: wrap; gap: 0 6px; }
+  .notice-heading strong { max-width: 52%; }
+  .notice-action { flex: initial; }
+  .notice-heading time { order: 1; width: 100%; margin-top: 2px; }
+  .notice-dot { margin-left: auto; }
+  .notice-body { font-size: 15px; padding: 16px 0; }
+}

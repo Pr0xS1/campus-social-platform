@@ -14,13 +14,13 @@ export function createNavigation(nav, routes) {
     const link = document.createElement('a');
     link.href = '#/' + name;
     link.dataset.route = name;
-    link.setAttribute('aria-label', label);
+    link.dataset.i18nAttr = 'aria-label:' + label;
     link.innerHTML = `
       <img src="./logo/${name}.svg" alt="">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path fill="currentColor" fill-rule="evenodd" d="${activePaths[name]}"/>
       </svg>
-      <span>${label}</span>`;
+      <span data-i18n="${label}"></span>`;
     nav.append(link);
   }
 

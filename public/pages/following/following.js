@@ -1,3 +1,4 @@
+import { bind } from '../../services/preferenceService.js';
 import { getFollowingFeed } from '../../services/feedService.js';
 import { renderPosts } from '../../components/post-card/post-card.js';
 
@@ -18,22 +19,32 @@ function authorLink(user, selectedId) {
 
   const name = document.createElement('span');
   name.className = 'nickname';
-  name.textContent = user.nickname;
+  if (user.id === null) bind(name, 'all');
+  else name.textContent = user.nickname;
   link.append(name);
   return link;
 }
 
 export async function followingPage(params) {
-  const { users, selectedId, posts } = await getFollowingFeed(params.get('author'));
+  const { users, selectedId, posts, signedIn } = await getFollowingFeed(params.get('author'));
   const page = document.createDocumentFragment();
+  if (!signedIn || !users.length) {
+    const prompt = document.createElement('p');
+    prompt.className = 'login-required';
+    prompt.innerHTML = signedIn
+      ? '<span data-i18n="emptyFollowing"></span><a href="#/home" data-i18n="explore"></a>'
+      : '<span data-i18n="loginFollowing"></span><a href="#/login" data-i18n="goLogin"></a>';
+    page.append(prompt);
+    return page;
+  }
   const bar = document.createElement('div');
   bar.className = 'following-bar';
   bar.innerHTML = `
-    <button type="button" aria-label="向左滚动" hidden>‹</button>
-    <div class="authors" role="group" aria-label="筛选关注用户"></div>
-    <button type="button" aria-label="向右滚动" hidden>›</button>`;
+    <button type="button" data-i18n-attr="aria-label:left" hidden>‹</button>
+    <div class="authors" role="group" data-i18n-attr="aria-label:filterAuthor"></div>
+    <button type="button" data-i18n-attr="aria-label:right" hidden>›</button>`;
   const authors = bar.querySelector('.authors');
-  const all = { id: null, nickname: '全部' };
+  const all = { id: null };
   authors.append(...[all, ...users].map(user => authorLink(user, selectedId)));
   page.append(bar, renderPosts(posts));
 

@@ -121,6 +121,12 @@ export async function listHomePosts() {
   return requestAll(`/posts?scope=all&limit=${POST_LIMITS.maxPageSize}`);
 }
 
+export async function listFollowingPosts(authorId) {
+  const query = new URLSearchParams({ limit: POST_LIMITS.maxPageSize });
+  if (authorId) query.set('authorId', authorId);
+  return requestAll('/feeds/following?' + query);
+}
+
 export async function getPostsByAuthor(authorId) {
   if (!authorId) return [];
   return requestAll(`/posts?authorId=${encodeURIComponent(authorId)}&limit=${POST_LIMITS.maxPageSize}`);
@@ -132,6 +138,29 @@ export async function getMyComments() {
 
 export async function getMyLikedPosts() {
   return requestAll(`/me/likes?limit=${POST_LIMITS.maxPageSize}`);
+}
+
+function activityPath(profileId) {
+  return profileId ? '/users/' + encodeURIComponent(profileId) : '/me';
+}
+
+export function getActivityCounts(profileId) {
+  return request(activityPath(profileId) + '/activity-counts');
+}
+
+export function getActivityPage({ userId, own, tab, type, cursor }) {
+  const query = new URLSearchParams({ limit: 20 });
+  if (cursor) query.set('cursor', cursor);
+  if (tab === 'notes') {
+    query.set('authorId', userId);
+    return request('/posts?' + query);
+  }
+  if (tab === 'comments') query.set('type', type);
+  return request(activityPath(own ? null : userId) + '/' + tab + '?' + query);
+}
+
+export function setBookmark(postId, saved) {
+  return request('/posts/' + encodeURIComponent(postId) + '/bookmark', { method: saved ? 'PUT' : 'DELETE' });
 }
 
 export async function getPostDetail(postId) {
@@ -160,14 +189,18 @@ export async function unlikePost(postId) {
   return request(`/posts/${encodeURIComponent(postId)}/like`, { method: 'DELETE' });
 }
 
-export async function addComment(postId, rawContent) {
+export async function addComment(postId, rawContent, parentId = null, clientCommentId) {
   if (typeof rawContent !== 'string') throw new ApiError('VALIDATION_ERROR', '评论格式不正确');
   const content = rawContent.trim();
   if (!content) throw new ApiError('VALIDATION_ERROR', '评论内容不能为空');
   if (content.length > POST_LIMITS.commentMaxLength) {
     throw new ApiError('VALIDATION_ERROR', `评论不能超过 ${POST_LIMITS.commentMaxLength} 字`);
   }
-  return request(`/posts/${encodeURIComponent(postId)}/comments`, { method: 'POST', body: { content } });
+  return request(`/posts/${encodeURIComponent(postId)}/comments`, { method: 'POST', body: { content, parentId, clientCommentId } });
+}
+
+export async function deleteComment(postId, commentId) {
+  return request(`/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
 }
 
 async function uploadOne(file) {

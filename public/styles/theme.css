@@ -1,0 +1,103 @@
+:root {
+  color-scheme: light;
+  --surface: #fff;
+  --ink: #101010;
+  --hover: #f4f5f6;
+}
+
+/* 只覆盖配色。媒体、头像和上传预览使用原图。 */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #1c1d21;
+  --ink: #f2f2f4;
+  --hover: #303137;
+  --border: #37383f;
+  --muted: #b0b1ba;
+  --accent: #ff6983;
+  --solid: #cf163c;
+  --tint: #42242f;
+  --field: #28292f;
+  --canvas: #131418;
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+[data-theme="dark"] :is(.sidebar, .sidebar nav, main, .subpage-heading, .following-bar,
+  .following-bar button, .account-profile, .profile-tabs, .compose-card, .note-detail-panel,
+  .follow-dialog, .button--secondary) {
+  background: var(--surface);
+  color: var(--ink);
+}
+[data-theme="dark"] :is(.brand img, .account-logo) { content: url('../logo/litchi-dark.svg'); }
+[data-theme="dark"] :is(.sidebar nav a img, .post-actions img, .profile-empty img) { filter: invert(1); }
+[data-theme="dark"] :is(.publish-page, .post-detail-page) { --note-accent: var(--accent); }
+[data-theme="dark"] .publish-page { background: var(--canvas); }
+[data-theme="dark"] .account-profile { --profile-accent: var(--accent); }
+[data-theme="dark"] .account-info { background: linear-gradient(#39232d, var(--surface) 132px); }
+[data-theme="dark"] .account-info .account-row > img { border-color: var(--surface); }
+[data-theme="dark"] :is(.profile-tabs, .profile-comment-card, .profile-comment-post,
+  .note-comments, .image-link-box, .compose-text-foot,
+  .image-picker, .visibility-option) { border-color: var(--border); }
+
+[data-theme="dark"] :is(.profile-comment-text,
+  .profile-comment-post-title, .profile-empty h3, .connections-close, .section-title-row h2,
+  .composer-meta strong, .composer-textarea, .visibility-fieldset legend, .visibility-option strong,
+  .note-detail-text, .comments-heading h2, .comment-content, .image-url-add,
+  .text-input, .comment-textarea) {
+  color: var(--ink);
+}
+[data-theme="dark"] :is(.placeholder, .profile-comment-name,
+  .profile-comment-time, .profile-comment-post-label, .profile-empty p, .note-detail-meta,
+  .note-detail-private, .comment-total, .comment-meta strong, .comment-time, .comments-empty,
+  .comment-counter, .section-subtitle, .image-count, .image-picker, .image-hint, .composer-meta span,
+  .content-counter, .visibility-option small, .like-button) { color: var(--muted); }
+[data-theme="dark"] :is(.account-form a, .toggle, .manage, .form-error, .student output,
+  .delete-post-button, .image-add-plus, .content-counter.is-near-limit, .tags span,
+  .like-button[aria-pressed="true"]) {
+  color: var(--accent);
+}
+[data-theme="dark"] :is(.avatar-picker img, .account-info .account-row > img, .connection-row img,
+  .profile-comment-avatar, .authors img, .composer-avatar, .note-avatar, .note-detail-avatar,
+  .comment-avatar) { background: #a59ba1; }
+[data-theme="dark"] :is(.all-icon, .profile-actions .button:disabled, .profile-comment-post,
+  .profile-comment-thumb, .note-detail-private,
+  .comments-empty, .comment-textarea, .text-input, .image-count, .image-tile, .image-picker,
+  .image-link-row .text-input, .image-url-add, .visibility-option) { background: var(--field); }
+[data-theme="dark"] .all-icon::before {
+  background: currentColor;
+  box-shadow: 12px 0 currentColor, 0 12px currentColor, 12px 12px currentColor;
+}
+[data-theme="dark"] :is(.tags span, .authors [aria-current] :is(img, .all-icon),
+  .visibility-option:has(input:checked)) {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+[data-theme="dark"] :is(.button--primary, .account-profile .button--primary, .publish-submit,
+  .comment-submit) { background: var(--solid); }
+[data-theme="dark"] :is(.text-input, .image-link-row .text-input, .composer-textarea,
+  .comment-textarea)::placeholder { color: var(--muted); }
+[data-theme="dark"] :is(.text-input:focus, .image-link-row .text-input:focus,
+  .comment-textarea:focus, .image-picker:focus-within, .composer-textarea:focus) {
+  border-color: var(--accent);
+  outline-color: var(--tint);
+  background: var(--field);
+}
+[data-theme="dark"] .image-add-plus { background: var(--surface); }
+[data-theme="dark"] .image-tile--broken::after { background: var(--field); color: var(--muted); }
+[data-theme="dark"] .toast:not(.toast--error) { background: #40424b; }
+
+/* 个人评论记录中的纯文字缩略图。 */
+[data-theme="dark"] .note-cover--peach { background: linear-gradient(145deg, #593832, #522536); color: #ffd5df; }
+[data-theme="dark"] .note-cover--lilac { background: linear-gradient(145deg, #47385f, #313153); color: #e4dcff; }
+[data-theme="dark"] .note-cover--mint { background: linear-gradient(145deg, #2a4835, #1e4140); color: #ceeee3; }
+[data-theme="dark"] .note-cover--butter { background: linear-gradient(145deg, #51472d, #523424); color: #ffe9bf; }
+[data-theme="dark"] .note-cover--sky { background: linear-gradient(145deg, #2b4256, #293458); color: #d7e8ff; }
+
+@media (hover: hover) {
+  [data-theme="dark"] :is(nav a:hover, .back-link:hover, .button--secondary:hover:not(:disabled),
+    .connection-row:hover, .connections-close:hover, .profile-comment-post:hover,
+    .image-url-add:hover:not(:disabled)) { background: var(--hover); }
+  [data-theme="dark"] .profile-tab:hover { color: var(--ink); }
+  [data-theme="dark"] .delete-post-button:hover:not(:disabled) { background: var(--tint); }
+}

@@ -1,0 +1,102 @@
+html:has(.follow-dialog[open]) { overflow: hidden; }
+.follow-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-width: none;
+  max-height: 70dvh;
+  margin: auto;
+  padding: 0;
+  color: #101010;
+  border: 0;
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 20px 64px #1f101c29;
+  overflow: hidden;
+}
+.follow-dialog[open] { display: flex; flex-direction: column; }
+.follow-dialog::backdrop { background: rgb(18 16 22 / 42%); }
+.follow-dialog header {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 60px;
+  padding: 0 54px;
+}
+.follow-dialog h2 {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+.connections-close {
+  position: absolute;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #48494e;
+}
+.connections-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+.connections-tabs button {
+  position: relative;
+  height: 46px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--muted);
+}
+.connections-tabs .tab-value { font-size: 13px; font-variant-numeric: tabular-nums; }
+.connections-tabs [aria-selected=true] { color: var(--accent); font-weight: 650; }
+.connections-tabs [aria-selected=true]::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+#connections-list {
+  height: min(420px, 42dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 6px;
+}
+.connection-row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 22px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.connection-row img { flex: none; width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: #fff1f4; }
+.connection-row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (hover: hover) {
+  .connection-row:hover, .connections-close:hover { background: #f6f6f8; }
+}
+.connections-status:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.connections-rows:empty + .connections-status { height: 100%; }
+.connections-status button { color: var(--accent); font: inherit; font-weight: 600; }
+@media (max-height: 440px) {
+  .follow-dialog header { height: 44px; }
+  .connections-tabs button { height: 38px; }
+}

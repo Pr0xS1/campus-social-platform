@@ -23,7 +23,7 @@
 | `database/demo-seed.mjs`、`database/seed.mjs` | 可选的本地演示数据种子 |
 | `public/services/postService.js` | 前端请求封装、乐观表单校验和错误转换 |
 | `public/services/sessionService.js` | 真实 `/api/auth/me` 与账号接口请求 |
-| `public/services/feedService.js` | 首页动态、作者动态及当前临时关注页的列表适配 |
+| `public/services/feedService.js` | 首页动态、作者动态及关注页的列表适配 |
 
 请求流程：
 
@@ -35,9 +35,10 @@
 
 ## 2. 启动、配置和演示数据
 
-无需 `npm install`，项目没有第三方依赖。在项目根目录执行：
+在项目根目录安装依赖（sharp 用于生成缩略图和预览图）并启动服务。
 
 ```powershell
+npm ci
 npm test
 npm run preview
 ```
@@ -110,8 +111,12 @@ npm run preview
 | `authorId` | `TEXT NOT NULL` | 外键 → `users(id)` |
 | `content` | `TEXT NOT NULL` | 去除首尾空白的评论正文 |
 | `createdAt` | `TEXT NOT NULL` | UTC ISO 8601 |
+| `clientCommentId` | `TEXT` | 可空。与作者 ID 组成唯一索引，用于评论重试去重，不在公开响应中返回 |
+| `parentId` | `TEXT` | 直接回复的评论 ID，一级评论为 NULL |
+| `rootId` | `TEXT` | 所属一级评论 ID，一级评论本身为 NULL |
+| `deletedAt` | `TEXT` | 有效评论为 NULL，删除后写入 UTC 时间并将正文清空 |
 
-索引：`(postId, createdAt, id)` 用于详情评论，另有 `(authorId, createdAt DESC, id DESC)` 用于个人主页“我的评论”。
+保留动态及作者的时间索引，新增楼层时间索引、直接上级索引和仅包含有效评论的动态索引。原有库在启动时自动补列，原有数据均作为一级评论。
 
 **likes**
 
@@ -171,11 +176,12 @@ npm run preview
   "likeCount": 1,
   "commentCount": 2,
   "likedByMe": false,
+  "bookmarkedByMe": false,
   "createdAt": "2026-12-26T05:19:49.229Z"
 }
 ```
 
-**PostDetail** = PostSummary 加上 `comments` 数组（见下）。`likedByMe` 只针对当前请求的登录者计算，游客始终为 `false`。
+**PostDetail** 在 PostSummary 上增加两个数组。`comments` 只含有效评论和回复，按时间正序，长度等于 `commentCount`。`deletedComments` 只含仍有有效后代的已删除祖先，每项仅返回 `id`、`parentId`、`rootId`、`createdAt`、`deletedAt`。展示楼层时可按 ID 合并，旧页面继续使用原来的有效评论列表。`likedByMe` 只针对当前登录者计算，游客始终为 `false`。
 
 **Comment**
 
@@ -184,6 +190,9 @@ npm run preview
   "id": "b6e9f4d9-71c3-4b84-b4df-6e56e1bd4ec5",
   "author": { "id": "user-02", "nickname": "林夏", "avatarUrl": "/mock/media/linxia.svg" },
   "content": "算我一个，七点东门见！",
+  "parentId": null,
+  "rootId": null,
+  "replyTo": null,
   "createdAt": "2026-12-26T05:20:49.000Z"
 }
 ```
@@ -306,11 +315,19 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 - 成功 `200`：`{ "data": { "likedByMe": true, "likeCount": 2 } }`（取消时 `likedByMe:false`）。
 - 对不存在或不可见的动态返回 404。
 
+- 新增点赞时提醒动态作者，自己点赞不提醒。撤赞删除对应通知，再次点赞会产生新的通知。
+
 ### 5.7 发表评论
 
 `POST /api/posts/:id/comments`，需要登录。
 
-请求：`{ "content": "这是一条评论" }`。
+直接评论动态时提交 `{ "content": "这是一条评论" }`。回复评论时提交 `{ "content": "我也去", "parentId": "目标评论 ID" }`。省略 `parentId` 或传 null 均为一级评论。后端从目标推导 `rootId`，忽略客户端传入的楼层。
+
+前端每次发送新评论时生成 `clientCommentId`，网络失败后重试同一草稿复用该 ID。接口兼容省略该字段，传入时只允许 1–100 位英文字母、数字、下划线或连字符。同一作者以同一 ID 重试相同动态、正文和上级时返回已有评论，目标或正文冲突、已删除的旧请求返回 409 `COMMENT_CONFLICT`。
+
+一级评论通知动态作者，回复只通知直接上级作者，均跳过本人。删除留言时同步撤销该条通知。详见[互动通知接口](../interface.md#互动通知)。
+
+返回的 `replyTo` 表示直接回复对象。一级评论为 null。目标有效时包含 `id`、`author`、`content`、`deletedAt`。已删除的目标只返回 `id` 和 `deletedAt`。不存在或跨帖的目标返回 404，已删除目标返回 409 `COMMENT_DELETED`，楼层内仍有效的其他回复可继续被回复。
 
 - 去除首尾空白后 1–500 字符，非字符串、空白、超长返回 400。
 - 动态不存在或私密动态对当前用户不可见返回 404。
@@ -319,13 +336,17 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 ```json
 {
   "data": {
-    "comment": { "id": "uuid", "author": { "id": "uuid", "nickname": "……", "avatarUrl": "……" }, "content": "这是一条评论", "createdAt": "2026-12-26T05:30:00.000Z" },
+    "comment": { "id": "uuid", "author": { "id": "uuid", "nickname": "……", "avatarUrl": "……" }, "content": "这是一条评论", "createdAt": "2026-12-26T05:30:00.000Z", "parentId": null, "rootId": null, "replyTo": null },
     "commentCount": 3
   }
 }
 ```
 
 前端据此追加评论并同步详情操作栏、评论标题中的数量。
+
+#### 删除自己的评论
+
+`DELETE /api/posts/:id/comments/:commentId` 仅允许评论作者操作。未登录返回 401，删除他人的评论返回 403。动态不可见、评论不存在、已删或不属于指定动态均返回 404。成功返回 200，`data` 包含 `id`、`deletedAt` 和删除后的 `commentCount`。单条评论删除时清空正文，保留楼层关系。删除动态仍级联清理该帖全部评论和回复。
 
 ### 5.8 读取上传图片
 
@@ -336,7 +357,9 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
   1. 存在任意一条 **公开动态** 的 `post_images` 引用了该 URL（此时图片已是公开内容）；
   2. 请求携带有效登录会话，且当前登录者的 `users.id` 等于 `uploads.userId`（上传者本人）。
 - 其他情况一律返回 `404 Not Found`，不区分“不存在”“未发布”“仅自己可见”或“属于别人”，避免泄露文件是否存在。封禁或会话过期后上传者也无法读取仅自己的图片。
-- 被公开动态引用的响应：`Cache-Control: public, max-age=31536000, immutable`，可以共享缓存。
+- `?size=thumb` 和 `?size=preview` 分别生成长边不超过 480px 和 1200px 的 WebP，沿用原图鉴权，公开图片使用 `public, max-age=0, must-revalidate`。缓存写入上传目录内的 `.previews`，无需数据库迁移。
+- `?download=1` 以附件形式返回原文件，使用 `private, no-store`。
+- 无参数且被公开动态引用的原图响应使用 `Cache-Control: public, max-age=31536000, immutable`，可以共享缓存。
 - 仅上传者可见的响应（包括已上传但尚未发布、仅被私密动态引用、公开动态删除后不再有公开引用）：`Cache-Control: private, no-store`，不写入浏览器/代理共享缓存。404 等错误响应也带 `Cache-Control: no-store`。
 - 所有成功响应带正确的图片 `Content-Type` 和 `X-Content-Type-Options: nosniff`；其他方法返回 405。
 - 若同一上传 URL 同时被公开与私密动态引用，以公开引用为准（文件已经是公开内容）。外链图片由第三方托管，不受本服务读取授权控制；需要保密应使用本地上传。
@@ -344,6 +367,8 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 ### 5.9 我的评论
 
 `GET /api/me/comments`，需要登录。
+
+- `type=all` 为默认值。`type=post` 筛选对动态的直接评论，`type=reply` 筛选回复。分类筛选在分页前执行。已删除评论不进入记录。每项包含 `parentId`、`rootId`、`replyTo`，可用 `post.id` 和评论 `id` 定位原对话。
 
 - 只返回当前登录者自己的评论，包含在公开动态、本人动态或本人私密动态下发表的评论；评论随动态删除时已级联移除，不会出现悬空记录。
 - 可选查询参数：`cursor`（上一页的 `nextCursor`）、`limit`（1–50，默认 20）。
@@ -356,6 +381,9 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
       {
         "id": "评论 UUID",
         "content": "好呀，记得穿亮色衣服，跑完一起拉伸。",
+        "parentId": null,
+        "rootId": null,
+        "replyTo": null,
         "createdAt": "2026-12-26T05:21:49.000Z",
         "post": {
           "id": "post-001",
@@ -366,6 +394,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
           "likeCount": 1,
           "commentCount": 2,
           "likedByMe": false,
+          "bookmarkedByMe": false,
           "createdAt": "2026-12-26T05:19:49.229Z"
         }
       }
@@ -388,6 +417,16 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 - 取消点赞后该动态不再出现在此接口；重新点赞会按新的点赞时间出现在最前。
 - 游客返回 401；本接口不提供查看他人点赞列表的参数。
 
+### 5.11 主页公开记录和计数
+
+- `GET /api/users/:id/comments`、`GET /api/users/:id/likes` 返回指定活跃用户在公开动态下的有效互动。支持与本人接口相同的分页和评论分类，游客也可查看。作者不存在或封禁时返回 404。卡片上的 `likedByMe`、`bookmarkedByMe` 始终按访问者计算。
+- `GET /api/users/:id/activity-counts` 返回 `notes`、`comments`（含回复）、`replies`、`likes`。`GET /api/me/activity-counts` 需要登录，计入本人可见私密内容并增加 `bookmarks`。公开统计没有收藏字段。
+
+### 5.12 私人收藏
+
+- `PUT /api/posts/:id/bookmark` 和 `DELETE /api/posts/:id/bookmark` 需要登录且能查看原帖。返回 `{ "data": { "bookmarkedByMe": true } }`，取消时为 false。重复收藏不改变排序，不触发点赞或通知。
+- `GET /api/me/bookmarks` 只读登录者当前可见的记录，按 `createdAt DESC, postId DESC` 使用收藏时间分页。无公开收藏列表或公开收藏数。原帖删除时外键级联清理。
+
 ## 6. 权限矩阵
 
 | 操作 | 游客 | 登录学生 | 作者本人 | 被封禁/会话失效 |
@@ -402,7 +441,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 | 删除他人私密动态 | 404 | 404 | — | 404 |
 | 读取未发布 / 仅私密引用的上传图片 | 404 | 非上传者 404 | 上传者 200 | 404 |
 | 读取被公开动态引用的上传图片 | 200 | 200 | 200 | 200 |
-| 我的评论 / 我的点赞 | 401 | 仅返回本人记录 | 仅返回本人记录 | 401 |
+| 我的评论 / 我的点赞 / 我的收藏 | 401 | 仅返回本人记录 | 仅返回本人记录 | 401 |
 
 管理员同样受账号封禁和会话规则约束；管理员不因角色而自动获得删除他人动态的权限。当前封禁只让账号失去写入与登录能力，已发布的公开动态仍可被游客读取；若课程要求封禁同时隐藏内容，需要另加管理员内容治理规则。
 
@@ -411,7 +450,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 `public/services/postService.js` 已不再引用内存模拟存储：
 
 - `listHomePosts()` → `GET /api/posts?scope=all&limit=50`，服务层按 `nextCursor` 取完当前全部分页（当前首页 UI 没有“加载更多”按钮，所以先全量取回；以后可改为增量加载）。
-- `getPostsByAuthor(id)` → `GET /api/posts?authorId=...`，供个人主页和关注页复用。
+- `getPostsByAuthor(id)` → `GET /api/posts?authorId=...`，可用于按作者全量取回动态，主页分栏用分页接口。
 - `getPostDetail(id)` → `GET /api/posts/:id`，404 转为 `null` 供页面显示“动态不存在或不可见”。
 - `publishPost(draft)`、`deletePost`、`likePost`、`unlikePost`、`addComment` 全部使用对应真实 API。
 - `uploadImages(files)` → 逐个文件 `POST /api/uploads`，返回真实 `/uploads/...` 预览地址；发布页取消选择时不再调用 `URL.revokeObjectURL`。上传后的预览请求由登录 Cookie 授权给上传者本人。
@@ -421,19 +460,18 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 其他页面：
 
 - 发布页既可选择本地文件（立即上传并显示真实 `/uploads/...` 预览），也可在“粘贴图片链接”输入框中添加 `http/https` 图片外链，两种方式可以同时使用；前端与后端都会拒绝非 http/https 链接、重复链接和超过 9 张的混合图片数量。最终提交只发送 `/uploads/...` 相对地址或外链，不再发送数据 URL 或 blob URL。
-- 个人主页（`public/pages/account/account.js`、`account.css`）新增“动态 / 评论 / 点赞”三个分栏，路由分别是 `#/profile`、`#/profile/comments`、`#/profile/likes`；三个子页保留账号头部和登录保护。
-  - 动态页用 `getPostsByAuthor(user.id)`，评论页用 `getMyComments()`，点赞页用 `getMyLikedPosts()` 并复用 `renderPosts()` 的两列笔记卡片。
-  - 评论页每条先显示自己的头像、昵称、评论正文和时间，再显示来源动态预览（首图或渐变小封面、原动态标题、作者），点击进入 `#/post?id=...`。
-  - 卡片点赞按钮新增可选 `onLikeChange` 回调：在“点赞”分栏取消点赞会即时移出卡片并更新分栏数量；最后一个取消后显示空状态。在动态分栏点赞/取消也会同步顶部的点赞数量。
-  - 三个分栏每次进入会并行刷新数据；未登录访问会跳转 `#/login`，新账号无数据时各自显示引导空状态。
+- 本人主页提供动态、评论、点赞和收藏四栏。他人主页仅展示前三栏的公开记录。`getActivityCounts()` 读取分栏总数，`getActivityPage()` 仅加载当前分栏和分类，每次 20 条。
+  - 点击留言和父引用可定位楼层。打开原帖后返回时保留主页、分栏、分类和位置。
+  - `setBookmark()` 设置本人收藏，操作栏和详情复用同一按钮。仅在本人对应列表取消点赞或收藏时移除卡片，更新数量和空态。
 - 修改昵称/头像后由 SQL JOIN 读取最新资料，不再需要维护内存作者对象。
 - 首页通过 `getHomeFeed()` 读取真实公开动态。
-- A 的关注关系/关注流接口尚未实现，因此 `getFollowingFeed()` 目前仍用 A 原来的两位演示作者 `user-01`、`user-02` 作为静态筛选条件，再调用真实 `GET /api/posts?authorId=...`。执行过 `npm run seed:demo` 时关注页可正常展示与互动；待 A 完成关注表与 `/api/feeds/following` 后替换这一处列表来源，卡片和互动服务可直接复用。
+- `getFollowingFeed()` 从 `GET /api/users/me/following` 读取作者列表，经 `GET /api/feeds/following` 分页查询已关注作者的公开动态。支持可选的 authorId，分页和点赞状态沿用首页接口。
 - `public/services/mockStore.js` 与旧的内存版测试已删除，避免刷新恢复样例、两个标签页数据不同步的问题。
 
 ## 8. 测试与验收
 
 ```powershell
+npm ci
 npm test
 ```
 
@@ -468,6 +506,6 @@ npm test
 - **备份**：停止服务后备份 `database/campus.db`（含可能的 WAL 文件）和 `uploads/`。不要将数据库、上传内容提交到 Git；`.gitignore` 已忽略 `*.db`、WAL 和 `uploads/`。
 - **重置本地演示环境**：只在确认不需要原数据时，停止服务后删除本地测试库和 `uploads/`，再重新建库/种子；不要对真实数据这样做。
 - **单机范围**：当前 SQLite + 本地上传目录是单主机共享方案，适合课程局域网联调；不是多机部署架构。
-- **未实现**：关注/粉丝接口、他人主页（A）；动态编辑；上传文件自动清理/定时清理；视频上传与播放；图片内容解码级病毒扫描或限速。图片仅做魔数与 MIME 校验，不校验完整解码结构。
+- **未实现**：动态编辑；上传文件自动清理/定时清理；视频上传与播放；图片内容解码级病毒扫描或限速。图片仅做魔数与 MIME 校验，不校验完整解码结构。
 - **外链图片**：服务端只校验 `http/https` 语法和长度，不代服务器抓取、转存或代理，因此外链图片的访问控制由第三方站点决定；需要保证私密性的图片应使用本地上传。浏览器显示外链可能受对方站点防盗链、CORS/CSP 或网络影响；发布页已提供链接输入并与本地上传混用。
 - **演示账号**：`npm run seed:demo` 写入的密码只为本地演示，公开仓库中不要写入真实学号、真实密码或个人数据。
