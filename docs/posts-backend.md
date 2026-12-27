@@ -1,134 +1,21 @@
-# C 同学模块技术文档：动态发布与浏览后端
+# 动态发布与浏览后端
 
-本文档说明 Litchi 的动态、图片上传、点赞、评论与作者删除功能。它与现有用户系统、前端页面和 SQLite 数据库共同工作，不依赖任何第三方 npm 包。
+## 1. 代码位置
 
-## 1. 技术栈与模块分工
-
-- 运行环境：Node.js 24（使用内置 `node:sqlite`、`Request.formData()` 和全局 `fetch`）。
-- HTTP 服务：`node:http`，当前为课程演示用的单进程服务。
-- 数据存储：SQLite，默认文件为 `database/campus.db`。
-- 上传图片：保存在 `uploads/`，通过同源 `/uploads/<文件名>` 访问。
-- 前端：原生 HTML、CSS、JavaScript 单页面应用，Hash 路由。
-
-| 文件 | 职责 |
-| --- | --- |
-| `server/dev.mjs` | 启动入口，加载配置、初始化数据库、提供静态页面并挂载 API |
-| `server/app.mjs` | 把 `/api/posts*`、`/api/uploads` 和 `/uploads/*` 交给 C 的处理器，其余 `/api/*` 交给 B 的账号处理器 |
-| `server/posts.mjs` | 动态、图片、点赞、评论及权限校验的全部业务逻辑 |
-| `server/database.mjs` | 打开 SQLite 连接，设置外键/WAL，执行建表脚本 |
-| `server/auth.mjs` | 从 HttpOnly Cookie 读取会话并查询未封禁的当前用户 |
-| `server/http.mjs` | JSON 请求读取、同源检查、统一响应和错误处理 |
-| `server/accounts.mjs` | B 负责的注册、登录、资料与管理员接口 |
-| `database/schema.sql` | 全部业务表、索引与约束 |
-| `database/demo-seed.mjs`、`database/seed.mjs` | 可选的本地演示数据种子 |
-| `public/services/postService.js` | 前端请求封装、乐观表单校验和错误转换 |
-| `public/services/sessionService.js` | 真实 `/api/auth/me` 与账号接口请求 |
-| `public/services/feedService.js` | 首页动态、作者动态及关注页的列表适配 |
-
-请求流程：
-
-1. 浏览器把同一源的 `/api/...` 请求发给服务器，HttpOnly `sid` Cookie 自动携带。
-2. `server/dev.mjs` 交给 `createApp()`；C 的路径进入 `posts.handleApi()`。
-3. `posts.mjs` 通过 `requireUser()` 或 `optionalUser()` 识别身份，执行校验和 SQL。
-4. 成功返回 `{ "data": ... }`，失败返回统一 JSON 错误。
-5. 前端 `postService.js` 把响应的 `data` 交给页面，把错误转成带 `code`、`message`、`status` 的 `ApiError`。
+- [动态模块](../src/main/java/campus/post/)处理发布、关注流、互动、评论楼层和个人记录。列表按页批量读取图片，点赞和收藏状态始终按访问者计算。
+- [上传模块](../src/main/java/campus/upload/)校验文件、写入元数据并按当前可见性授权。Thumbnailator 与 ImageIO 生成 WebP 缓存。
+- [账号](../src/main/java/campus/account/)解析会话，[公共模块](../src/main/java/campus/common/)处理同源检查、请求限制及统一错误响应。
+- [前端请求](../public/services/postService.js)和页面路径不变。
 
 ## 2. 启动、配置和演示数据
 
-在项目根目录安装依赖（sharp 用于生成缩略图和预览图）并启动服务。
-
-```powershell
-npm ci
-npm test
-npm run preview
-```
-
-然后打开 `http://127.0.0.1:3000/`。
-
-| 环境变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `PORT` | `3000` | 监听端口 |
-| `LITCHI_DB` | `database/campus.db` | SQLite 文件路径，测试可用 `:memory:` |
-| `LITCHI_UPLOAD_DIR` | `uploads/` | 上传文件保存目录 |
-| `ADMIN_PASSWORD` | 无 | 首次启动时创建管理员账号的密码 |
-
-`npm run preview:lan` 会把服务监听在 `0.0.0.0`，用于可信局域网内电脑与手机联调；未加 `--lan` 时只监听 `127.0.0.1`。
-
-### 可选演示数据
-
-新数据库的动态表为空。为了便于本地验收和答辩，可在**停止预览服务后**执行：
-
-```powershell
-npm run seed:demo
-npm run preview
-```
-
-种子会写入：
-
-- 两位虚构学生：`90000001 / litchiDemo123`（阿橘）、`90000002 / litchiDemo123`（林夏）；
-- 三条公开动态、五条评论、三条点赞；
-- 图片使用仓库内的 `/mock/media/...` 演示素材。
-
-种子具有幂等保护：只要已存在演示账号、演示学号或已有动态，就会跳过并输出原因，不会覆盖真实数据。生产或录入真实数据后不要执行演示种子。
+按 [README](../README.md) 使用 JDK 17 和 Maven Wrapper 构建。端口默认 3000，上传目录由 `LITCHI_UPLOAD_DIR` 指定。首次创建管理员与演示数据均为可选操作。
 
 ## 3. 数据库设计
 
-数据库连接在 `server/database.mjs` 统一创建。启动时执行 `PRAGMA foreign_keys = ON`、`PRAGMA busy_timeout = 5000`，文件型数据库开启 WAL；随后执行可重复运行的 `schema.sql`（全部为 `CREATE TABLE/INDEX IF NOT EXISTS`）。旧数据库只要重启服务就会自动补建本次新增的表，不需要删除原库。升级前仍建议备份数据库和 `uploads/`。
+见 [Flyway 建表脚本](../src/main/resources/db/migration/V1__campus.sql)及[数据库迁移说明](../database/README.md)。Service 事务内加锁校验并生成或撤销互动通知。删帖由外键清除关联记录，图片文件不随帖删除。
 
-### 3.1 users / sessions 的依赖
-
-账号表由 B 维护：`users.id` 是 `TEXT`，真实注册用户为 UUID；`sessions` 保存会话。C 的表只通过 `users(id)` 外键关联，不复制账号字段，也不会在公开响应中返回学号、密码哈希等隐私字段。
-
-### 3.2 新增表
-
-**posts**
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | `TEXT PRIMARY KEY` | 新动态为随机 UUID；演示种子保留 `post-001` 等可读 ID |
-| `authorId` | `TEXT NOT NULL` | 外键 → `users(id)`，删除用户时级联删除其动态 |
-| `content` | `TEXT NOT NULL` | 去除首尾空白后的正文，可为空字符串（仅图片） |
-| `visibility` | `TEXT NOT NULL` | `public` 或 `private`，CHECK 约束 |
-| `createdAt` | `TEXT NOT NULL` | UTC ISO 8601 时间字符串 |
-
-索引：`(createdAt DESC, id DESC)`、`(authorId, createdAt DESC, id DESC)`。
-
-**post_images**
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | 内部排序主键，不对外暴露 |
-| `postId` | `TEXT NOT NULL` | 外键 → `posts(id)`，级联删除 |
-| `url` | `TEXT NOT NULL` | 本站 `/uploads/...` 地址或 `http/https` 外链 |
-| `position` | `INTEGER NOT NULL` | 从 0 开始的顺序，`UNIQUE(postId, position)` |
-
-**comments**
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | `TEXT PRIMARY KEY` | UUID |
-| `postId` | `TEXT NOT NULL` | 外键 → `posts(id)`，级联删除 |
-| `authorId` | `TEXT NOT NULL` | 外键 → `users(id)` |
-| `content` | `TEXT NOT NULL` | 去除首尾空白的评论正文 |
-| `createdAt` | `TEXT NOT NULL` | UTC ISO 8601 |
-| `clientCommentId` | `TEXT` | 可空。与作者 ID 组成唯一索引，用于评论重试去重，不在公开响应中返回 |
-| `parentId` | `TEXT` | 直接回复的评论 ID，一级评论为 NULL |
-| `rootId` | `TEXT` | 所属一级评论 ID，一级评论本身为 NULL |
-| `deletedAt` | `TEXT` | 有效评论为 NULL，删除后写入 UTC 时间并将正文清空 |
-
-保留动态及作者的时间索引，新增楼层时间索引、直接上级索引和仅包含有效评论的动态索引。原有库在启动时自动补列，原有数据均作为一级评论。
-
-**likes**
-
-复合主键 `(postId, userId)`，从数据库层面保证同一用户对同一动态只记一次赞。两个字段分别外键关联 `posts`、`users`，删除动态或用户时级联清理。`createdAt` 记录首次点赞时间。
-
-索引：`(userId)`、`(userId, createdAt DESC, postId DESC)`，后者支持按点赞时间倒序读取“我的点赞”。
-
-**uploads**
-
-记录已上传文件，`id`、`userId`、`url`（唯一）、`mime`、`size`、`createdAt`。发布时若图片地址以 `/uploads/` 开头，必须是当前用户自己上传且登记在 `uploads` 中的地址，不能借用他人的上传结果或任意拼接路径。删除动态不会删除已上传文件，因为同一上传地址可能被再次引用；课程演示环境不自动清理孤儿文件。图片的读取权限由 `uploads.userId` 和 `post_images` 中是否存在引用它的 `visibility='public'` 动态共同决定，详见 5.8。
-
-### 3.3 排序与时间
+### 排序与时间
 
 - 动态列表统一按 `createdAt DESC, id DESC`；`createdAt` 相同时用 ID 保证稳定顺序。
 - `nextCursor` 是包含上一页最后一条 `createdAt` 与 `id` 的不透明 Base64URL JSON，只对客户端可见，不解析具体内容。
@@ -160,7 +47,6 @@ npm run preview
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | JSON 接口不是 JSON、上传不是 multipart |
 | 500 | `INTERNAL_ERROR` | 服务内部错误；响应不泄露 SQL/堆栈 |
 
-账号接口（B）仍使用原有的 `HTTP_<状态码>` 错误码，不影响前端按 `message` 展示。
 
 ### 4.2 数据对象
 
@@ -459,7 +345,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 
 其他页面：
 
-- 发布页既可选择本地文件（立即上传并显示真实 `/uploads/...` 预览），也可在“粘贴图片链接”输入框中添加 `http/https` 图片外链，两种方式可以同时使用；前端与后端都会拒绝非 http/https 链接、重复链接和超过 9 张的混合图片数量。最终提交只发送 `/uploads/...` 相对地址或外链，不再发送数据 URL 或 blob URL。
+- 发布页既可选择本地文件（立即上传并显示真实 `/uploads/...` 预览），也可在“粘贴图片链接”输入框中添加 `http/https` 图片外链，两种方式可以同时使用；前端去重，后端校验外链协议与总数量。最终提交只发送 `/uploads/...` 相对地址或外链，不再发送数据 URL 或 blob URL。
 - 本人主页提供动态、评论、点赞和收藏四栏。他人主页仅展示前三栏的公开记录。`getActivityCounts()` 读取分栏总数，`getActivityPage()` 仅加载当前分栏和分类，每次 20 条。
   - 点击留言和父引用可定位楼层。打开原帖后返回时保留主页、分栏、分类和位置。
   - `setBookmark()` 设置本人收藏，操作栏和详情复用同一按钮。仅在本人对应列表取消点赞或收藏时移除卡片，更新数量和空态。
@@ -470,32 +356,11 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 
 ## 8. 测试与验收
 
-```powershell
-npm ci
-npm test
-```
-
-当前共 19 项 Node 测试，覆盖：
-
-- B 原有账号、会话、封禁、密码重置；
-- 动态发布、校验、公开/私密可见、作者筛选、详情；
-- 游标分页（翻页中插入新动态）与非法参数；
-- 上传认证、字段数量、MIME/魔数一致性、大小，以及上传文件“未引用仅上传者 / 私密引用仍仅上传者 / 公开引用后公开 / 删除公开动态后收回”的访问控制与缓存头；
-- 点赞/取消幂等与列表/详情同步；
-- 评论校验、顺序、计数；
-- 删除权限、数据库级联清理；
-- 封禁后的写操作拒绝；
-- 两个独立服务连接同一 SQLite 文件与上传目录时，发布、点赞、评论、图片共享；
-- “我的评论”按本人过滤、带原动态预览、含本人私密动态评论和游标分页；“我的点赞”按点赞时间排序、只返回本人记录、取消后移除；
-- 演示种子、客户端表单校验、时间与笔记内容工具。
-
-另外使用无界面 Edge 对真实运行的 `server/dev.mjs` 做过端到端冒烟：游客首页、详情/登录提示、演示账号登录、点赞和评论后整页刷新仍存在、关注页、个人主页、本地图片上传、图片链接及两者混用发布后跳转详情、私密上传图片对游客和其他登录用户返回 404、刷新后仍在首页、作者删除后刷新消失，全部通过。
-
-个人主页分栏另行验证：访客访问子页跳登录、桌面/390px 手机分栏显示、评论卡片与原动态预览跳转、点赞网格与主页一致、取消点赞即时移除并刷新持久化、在动态页点赞后“点赞”数量与子页同步、全新账号三个空状态。预览截图在本地被忽略的 `submission/note-ui-preview/profile-*.png`。
+在仓库根目录运行 `.\mvnw.cmd test`。见 [JUnit 5 集成测试](../src/test/java/campus/PlatformTest.java)。
 
 ### 手工验收建议
 
-1. 停止旧服务，备份 `database/` 与 `uploads/`；在全新测试库执行 `npm run seed:demo` 后再启动。
+1. 停止旧服务，备份 `database/` 与 `uploads/`；使用空测试库并启用 `--litchi.seed-demo=true`。
 2. 电脑用 `90000001` 登录，发布一条带本地图片的动态；手机访问主机局域网地址登录 `90000002`，刷新首页/详情应看到同一条动态，点赞评论后电脑刷新能看到变化。
 3. 用新账号注册并发布私密动态，游客和其他学生访问直接 URL 应看到不可见；作者本人可读。
 4. 退出后游客点击点赞/评论应跳转登录或提示登录，修改地址栏直接发 `PUT/POST` 应返回 401。
@@ -503,9 +368,9 @@ npm test
 
 ## 9. 运维与已知边界
 
-- **备份**：停止服务后备份 `database/campus.db`（含可能的 WAL 文件）和 `uploads/`。不要将数据库、上传内容提交到 Git；`.gitignore` 已忽略 `*.db`、WAL 和 `uploads/`。
+- **备份**：停止服务后备份 H2 文件库或 MySQL 数据库和 `uploads/`。不要将数据库、上传内容提交到 Git；`.gitignore` 已忽略 `*.db`、WAL 和 `uploads/`。
 - **重置本地演示环境**：只在确认不需要原数据时，停止服务后删除本地测试库和 `uploads/`，再重新建库/种子；不要对真实数据这样做。
-- **单机范围**：当前 SQLite + 本地上传目录是单主机共享方案，适合课程局域网联调；不是多机部署架构。
+- **单机范围**：当前数据库 + 本地上传目录是单主机共享方案，适合课程局域网联调；不是多机部署架构。
 - **未实现**：动态编辑；上传文件自动清理/定时清理；视频上传与播放；图片内容解码级病毒扫描或限速。图片仅做魔数与 MIME 校验，不校验完整解码结构。
 - **外链图片**：服务端只校验 `http/https` 语法和长度，不代服务器抓取、转存或代理，因此外链图片的访问控制由第三方站点决定；需要保证私密性的图片应使用本地上传。浏览器显示外链可能受对方站点防盗链、CORS/CSP 或网络影响；发布页已提供链接输入并与本地上传混用。
-- **演示账号**：`npm run seed:demo` 写入的密码只为本地演示，公开仓库中不要写入真实学号、真实密码或个人数据。
+- **演示账号**：`--litchi.seed-demo=true` 写入的密码只为本地演示，公开仓库中不要写入真实学号、真实密码或个人数据。

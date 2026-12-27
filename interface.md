@@ -2,9 +2,9 @@
 
 ## 多人多端的运行方式
 
-前端使用原生 HTML5、CSS3 和 JavaScript，Node.js 内置 HTTP 服务提供页面和同源 JSON 接口。电脑与手机打开同一个服务地址即可共享 SQLite 中的账号、关注关系、动态、点赞和评论。上传文件保存在同一主机的 `uploads/` 目录。
+前端使用原生 HTML5、CSS3 和 JavaScript，Spring Boot 3 和 Spring MVC提供页面和同源 JSON 接口。电脑与手机打开同一个服务地址即可共享 MySQL 8.0（本地可用 H2） 中的账号、关注关系、动态、点赞和评论。上传文件保存在同一主机的 `uploads/` 目录。
 
-当前预览使用原生 JavaScript 单页面应用。浏览器加载一次 `public/index.html`，再由 `public/main.js` 读取 Hash 路由并更新主内容区。启动步骤见 [README](README.md)。账号、会话、动态、上传记录、点赞、评论、关注关系、一对一私信和互动通知均已接入 SQLite。
+当前预览使用原生 JavaScript 单页面应用。浏览器加载一次 `public/index.html`，再由 `public/main.js` 读取 Hash 路由并更新主内容区。启动步骤见 [README](README.md)。账号、会话、动态、上传记录、点赞、评论、关注关系、一对一私信和互动通知均已接入 MySQL 8.0（本地可用 H2）。
 
 | 页面 | 路径约定 | 负责 |
 | --- | --- | --- |
