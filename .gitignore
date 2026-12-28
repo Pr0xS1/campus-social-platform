@@ -15,3 +15,7 @@ node_modules/
 /public/uploads/
 /submission/
 *.log
+/target/
+/data/
+.idea/
+*.iml
