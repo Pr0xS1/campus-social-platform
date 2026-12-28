@@ -13,6 +13,9 @@ class PostController {
     private final PostService service;
     PostController(PostService service) { this.service = service; }
 
+    @PostMapping("/posts/search")
+    Api<?> search(@RequestBody Search query) { return ok(service.search(query)); }
+
     @GetMapping("/posts")
     Api<?> feed(@RequestParam Map<String,String> query) { return ok(service.feed(query, false)); }
 

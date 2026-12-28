@@ -26,7 +26,15 @@ function createHeading(params) {
   heading.innerHTML = `
     <a class="back-link" href="#/home" data-i18n-attr="aria-label:backHome">‹</a>
     <h1 data-i18n="post"></h1>`;
-  if (noticeReturn(params) || chatReturn(params)) {
+  if (history.state?.fromSearch) {
+    const back = heading.querySelector('.back-link');
+    back.href = '#/search';
+    back.dataset.i18nAttr = 'aria-label:backToSearch';
+    back.onclick = event => {
+      event.preventDefault();
+      history.back();
+    };
+  } else if (noticeReturn(params) || chatReturn(params)) {
     const back = heading.querySelector('.back-link');
     back.href = returnTo;
     back.dataset.i18nAttr = noticeReturn(params) ? 'aria-label:noticeBack' : 'aria-label:shareBack';

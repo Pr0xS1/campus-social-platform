@@ -16,6 +16,7 @@ public interface NoticeMapper {
 
     String FROM = """
         FROM notifications n JOIN posts p ON p.id=n.postId
+          JOIN users poster ON poster.id=p.authorId AND poster.banned=0
         LEFT JOIN comments c ON c.id=n.commentId AND c.postId=p.id
         """;
     String VISIBLE = """
@@ -42,7 +43,7 @@ public interface NoticeMapper {
     @Update("""
         UPDATE notifications SET readAt=#{time} WHERE recipientId=#{me} AND readAt IS NULL
           AND id BETWEEN #{start} AND #{end}
-          AND EXISTS(SELECT 1 FROM posts p WHERE p.id=notifications.postId
+          AND EXISTS(SELECT 1 FROM posts p JOIN users poster ON poster.id=p.authorId AND poster.banned=0 WHERE p.id=notifications.postId
             AND (p.visibility='public' OR p.authorId=#{me}))
           AND (eventType='like' OR EXISTS(SELECT 1 FROM comments c WHERE c.id=notifications.commentId AND c.deletedAt IS NULL))
         """)

@@ -107,6 +107,7 @@
           <include>pages/**/*.js</include>
           <include>services/*.js</include>
           <include>utils/*.js</include>
+          <include>vendor/axios/*</include>
           <include>**/*.css</include>
           <include>logo/*.svg</include>
           <include>mock/media/*.svg</include>

@@ -1,6 +1,7 @@
 package campus.chat;
 
 import campus.chat.ChatDto.*;
+import campus.post.PostMapper;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
 
@@ -60,24 +61,22 @@ interface ChatMapper {
     List<Target> targets(String me, long last, String peer, int size);
 
     // Join at read time so an invisible post never leaks an old ID or preview.
+    String SHARED = " FROM messages m LEFT JOIN posts p ON p.id=m.postId AND p.visibility='public' AND" + PostMapper.ACTIVE;
     String MESSAGE = """
         SELECT m.id,m.senderId,m.kind,m.body,p.id AS postId,m.createdAt,m.conversationId,
           u.nickname AS author,SUBSTRING(p.content,1,120) AS excerpt,
           (SELECT url FROM post_images WHERE postId=p.id ORDER BY ordinalNo LIMIT 1) AS thumbnail
-        FROM messages m LEFT JOIN posts p ON p.id=m.postId AND p.visibility='public'
-        LEFT JOIN users u ON u.id=p.authorId
-        """;
+        """ + SHARED + " LEFT JOIN users u ON u.id=p.authorId ";
     @Select(MESSAGE + "WHERE m.senderId=#{me} AND m.clientMessageId=#{key}") Message previous(String me, String key);
     @Select(MESSAGE + "WHERE m.conversationId=#{id} AND m.id<#{cursor} ORDER BY m.id DESC LIMIT #{size}")
     List<Message> before(Long id, long cursor, int size);
     @Select(MESSAGE + "WHERE m.conversationId=#{id} AND m.id>#{cursor} ORDER BY m.id LIMIT #{size}")
     List<Message> after(Long id, long cursor, int size);
-    @Select("""
-        SELECT m.id FROM messages m LEFT JOIN posts p ON p.id=m.postId AND p.visibility='public'
+    @Select("SELECT m.id" + SHARED + """
         WHERE m.conversationId=#{id} AND m.id BETWEEN #{start} AND #{end} AND m.kind='post' AND p.id IS NULL
         """)
     List<Long> invalid(Long id, long start, long end);
-    @Select("SELECT COUNT(*) FROM posts WHERE id=#{post} AND visibility='public'") boolean available(String post);
+    @Select("SELECT COUNT(*) FROM posts p WHERE p.id=#{post} AND p.visibility='public' AND" + PostMapper.ACTIVE) boolean available(String post);
     @Select("SELECT COUNT(*) FROM messages WHERE conversationId=#{id} AND id=#{through}")
     boolean belongs(Long id, long through);
 
