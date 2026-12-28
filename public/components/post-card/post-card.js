@@ -28,12 +28,12 @@ function actionIcon(iconClass, shape) {
   return svg;
 }
 
-export function createLikeButton(post, { variant = 'card', onChange } = {}) {
+function createLikeButton(post, onChange) {
   let liked = Boolean(post.likedByMe);
   let likeCount = Number(post.likeCount) || 0;
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = variant === 'detail' ? 'like-button like-button--detail' : 'like-button';
+  button.className = 'like-button';
   button.setAttribute('aria-pressed', String(liked));
 
   const count = document.createElement('span');
@@ -207,7 +207,7 @@ export function createPostActions(post, { onLikeChange, onBookmarkChange, onComm
   const actions = document.createElement('footer');
   actions.className = 'post-actions';
   actions.append(
-    createLikeButton(post, { onChange: onLikeChange }),
+    createLikeButton(post, onLikeChange),
     createCommentLink(post, onComment),
     createBookmarkButton(post, onBookmarkChange),
     createShareButton(post),

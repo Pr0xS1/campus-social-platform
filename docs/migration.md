@@ -2,10 +2,10 @@
 
 ## 范围与顺序
 
-1. 以 `223495f` 的[接口约定](../interface.md)和浏览器调用为基准，保留端口 3000、Hash 路由、同源 Cookie、HTTP 方法、数据包结构和图片 URL。
+1. 以 `223495f` 的[接口约定](interface.md)和浏览器调用为基准，保留端口 3000、Hash 路由、同源 Cookie、HTTP 方法、数据包结构和图片 URL。
 2. 建立单个 JDK 17 Spring Boot 工程。Maven Wrapper 3.3.4 固定 Maven 3.9.11 并校验压缩包。[pom.xml](../pom.xml) 固定 Spring Boot 3.5.13、Spring MVC 6.2.17、MyBatis Starter 3.0.5、MySQL Connector/J 8.4.0、Flyway 11.7.2 和 JUnit Jupiter 5.12.2。
-3. 将 [public](../public/) 的 HTML、脚本、样式、图标和 [mock](../mock/) 的示例脚本、媒体按白名单复制到 JAR 的 static 目录。Spring MVC 仅公开该目录，上传文件另经控制器鉴权。前端无构建步骤。
-4. 使用 [Flyway](../src/main/resources/db/migration/) 创建表、索引和外键，逐模块迁移 SQLite 专用 SQL 与触发器，改用 MyBatis 和 Spring 事务。新增[旧库导入与回退说明](../database/README.md)。
+3. 将 [public](../public/) 的 HTML、脚本、样式、图标和 [演示图片](../public/mock/media/)按白名单复制到 JAR 的 static 目录。Spring MVC 仅公开该目录，上传文件另经控制器鉴权。前端无构建步骤。
+4. 使用 [Flyway](../src/main/resources/db/migration/) 创建表、索引和外键，逐模块迁移 SQLite 专用 SQL 与触发器，改用 MyBatis 和 Spring 事务。新增[旧库导入与回退说明](database.md)。
 5. 在 H2 与隔离的 MySQL 8.0 上执行 JUnit 回归，核对浏览器交互与 JAR 内容后提交 PR。原 Node 服务、npm 启动配置及直接依赖旧服务的测试退出主工程。独立前端测试保留。
 
 ## 代码导航

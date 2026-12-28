@@ -109,19 +109,11 @@
           <include>utils/*.js</include>
           <include>**/*.css</include>
           <include>logo/*.svg</include>
+          <include>mock/media/*.svg</include>
+          <include>mock/media/*.jpg</include>
+          <include>mock/media/*.png</include>
         </includes>
         <excludes><exclude>uploads/**</exclude></excludes>
-      </resource>
-      <resource>
-        <directory>mock</directory>
-        <targetPath>static/mock</targetPath>
-        <includes>
-          <include>feed.js</include>
-          <include>media/*.svg</include>
-          <include>media/*.jpg</include>
-          <include>media/*.png</include>
-          <include>media/*.mp4</include>
-        </includes>
       </resource>
     </resources>
     <plugins>

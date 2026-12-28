@@ -74,8 +74,9 @@ class PlatformTest {
 
     @Test void staticBoundary() throws Exception {
         for (String path : List.of("/", "/index.html","/main.js","/logo/litchi.svg","/mock/media/aju.svg",
-                "/mock/feed.js","/mock/media/meteors.mp4")) call(null,"GET",path,null,200);
-        for (String path : List.of("/pom.xml","/README.md","/application.properties","/db/migration/V1__campus.sql",
+                "/mock/media/linxia.svg","/mock/media/basketball.png","/mock/media/meteors.jpg")) call(null,"GET",path,null,200);
+        for (String path : List.of("/mock/feed.js","/mock/media/meteors.mp4",
+                "/pom.xml","/README.md","/application.properties","/db/migration/V1__campus.sql",
                 "/src/test/java/campus/PlatformTest.java","/database/campus.db","/mock/README.md","/uploads/.previews/a.webp",
                 "/uploads/test.png","/api/missing")) call(null,"GET",path,null,404);
         var blocked = mvc.perform(post(POSTS).header("Origin","https://wrong.example")

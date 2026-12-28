@@ -127,19 +127,6 @@ export async function listFollowingPosts(authorId) {
   return requestAll('/feeds/following?' + query);
 }
 
-export async function getPostsByAuthor(authorId) {
-  if (!authorId) return [];
-  return requestAll(`/posts?authorId=${encodeURIComponent(authorId)}&limit=${POST_LIMITS.maxPageSize}`);
-}
-
-export async function getMyComments() {
-  return requestAll(`/me/comments?limit=${POST_LIMITS.maxPageSize}`);
-}
-
-export async function getMyLikedPosts() {
-  return requestAll(`/me/likes?limit=${POST_LIMITS.maxPageSize}`);
-}
-
 function activityPath(profileId) {
   return profileId ? '/users/' + encodeURIComponent(profileId) : '/me';
 }

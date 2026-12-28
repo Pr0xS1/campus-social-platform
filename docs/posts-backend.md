@@ -13,7 +13,7 @@
 
 ## 3. 数据库设计
 
-见 [Flyway 建表脚本](../src/main/resources/db/migration/V1__campus.sql)及[数据库迁移说明](../database/README.md)。Service 事务内加锁校验并生成或撤销互动通知。删帖由外键清除关联记录，图片文件不随帖删除。
+见 [Flyway 建表脚本](../src/main/resources/db/migration/V1__campus.sql)及[数据库迁移说明](database.md)。Service 事务内加锁校验并生成或撤销互动通知。删帖由外键清除关联记录，图片文件不随帖删除。
 
 ### 排序与时间
 
@@ -211,7 +211,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 
 前端每次发送新评论时生成 `clientCommentId`，网络失败后重试同一草稿复用该 ID。接口兼容省略该字段，传入时只允许 1–100 位英文字母、数字、下划线或连字符。同一作者以同一 ID 重试相同动态、正文和上级时返回已有评论，目标或正文冲突、已删除的旧请求返回 409 `COMMENT_CONFLICT`。
 
-一级评论通知动态作者，回复只通知直接上级作者，均跳过本人。删除留言时同步撤销该条通知。详见[互动通知接口](../interface.md#互动通知)。
+一级评论通知动态作者，回复只通知直接上级作者，均跳过本人。删除留言时同步撤销该条通知。详见[互动通知接口](interface.md#互动通知)。
 
 返回的 `replyTo` 表示直接回复对象。一级评论为 null。目标有效时包含 `id`、`author`、`content`、`deletedAt`。已删除的目标只返回 `id` 和 `deletedAt`。不存在或跨帖的目标返回 404，已删除目标返回 409 `COMMENT_DELETED`，楼层内仍有效的其他回复可继续被回复。
 
@@ -336,11 +336,10 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 `public/services/postService.js` 已不再引用内存模拟存储：
 
 - `listHomePosts()` → `GET /api/posts?scope=all&limit=50`，服务层按 `nextCursor` 取完当前全部分页（当前首页 UI 没有“加载更多”按钮，所以先全量取回；以后可改为增量加载）。
-- `getPostsByAuthor(id)` → `GET /api/posts?authorId=...`，可用于按作者全量取回动态，主页分栏用分页接口。
+- `getActivityPage()` 按主页、分栏和游标分页读取动态、评论、点赞和收藏。
 - `getPostDetail(id)` → `GET /api/posts/:id`，404 转为 `null` 供页面显示“动态不存在或不可见”。
 - `publishPost(draft)`、`deletePost`、`likePost`、`unlikePost`、`addComment` 全部使用对应真实 API。
 - `uploadImages(files)` → 逐个文件 `POST /api/uploads`，返回真实 `/uploads/...` 预览地址；发布页取消选择时不再调用 `URL.revokeObjectURL`。上传后的预览请求由登录 Cookie 授权给上传者本人。
-- `getMyComments()` → `GET /api/me/comments`，读取自己的评论及原动态预览；`getMyLikedPosts()` → `GET /api/me/likes`，读取点赞过的动态卡片。
 - 错误统一转成 `ApiError`，保留服务端 `code/message/status`。
 
 其他页面：
@@ -352,7 +351,6 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 - 修改昵称/头像后由 SQL JOIN 读取最新资料，不再需要维护内存作者对象。
 - 首页通过 `getHomeFeed()` 读取真实公开动态。
 - `getFollowingFeed()` 从 `GET /api/users/me/following` 读取作者列表，经 `GET /api/feeds/following` 分页查询已关注作者的公开动态。支持可选的 authorId，分页和点赞状态沿用首页接口。
-- `public/services/mockStore.js` 与旧的内存版测试已删除，避免刷新恢复样例、两个标签页数据不同步的问题。
 
 ## 8. 测试与验收
 
@@ -360,7 +358,7 @@ curl -i -b cookies.txt -F "image=@photo.png;type=image/png" http://127.0.0.1:300
 
 ### 手工验收建议
 
-1. 停止旧服务，备份 `database/` 与 `uploads/`；使用空测试库并启用 `--litchi.seed-demo=true`。
+1. 停止旧服务，备份 H2 的 `data/` 或 MySQL 数据库及对应的 `uploads/`；使用空测试库并启用 `--litchi.seed-demo=true`。
 2. 电脑用 `90000001` 登录，发布一条带本地图片的动态；手机访问主机局域网地址登录 `90000002`，刷新首页/详情应看到同一条动态，点赞评论后电脑刷新能看到变化。
 3. 用新账号注册并发布私密动态，游客和其他学生访问直接 URL 应看到不可见；作者本人可读。
 4. 退出后游客点击点赞/评论应跳转登录或提示登录，修改地址栏直接发 `PUT/POST` 应返回 401。

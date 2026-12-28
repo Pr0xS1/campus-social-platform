@@ -1,4 +1,4 @@
-import { t, localize } from './services/preferenceService.js';
+import { t, localize, bind } from './services/preferenceService.js';
 import { initSettings } from './components/settings/settings.js';
 import { createNavigation } from './components/navigation/navigation.js';
 import { homePage } from './pages/home/home.js';
@@ -9,7 +9,6 @@ import { postPage } from './pages/post/post.js';
 import { messagePage } from './pages/message/message.js';
 import { notificationPage } from './pages/notification/notification.js';
 import { initUnread } from './services/messageService.js';
-import { placeholder } from './pages/placeholder.js';
 import { accountPage } from './pages/account/account.js';
 
 // 新页面接入时，替换对应的 render 即可。
@@ -76,7 +75,10 @@ async function renderRoute() {
   } catch (error) {
     if (current !== revision) return;
     console.error(error);
-    page.replaceChildren(placeholder('failed'));
+    const tip = document.createElement('p');
+    tip.className = 'placeholder';
+    bind(tip, 'failed');
+    page.replaceChildren(tip);
   }
   page.removeAttribute('aria-busy');
   window.scrollTo(0, name === 'home' ? history.state?.homeScroll ?? 0 : 0);

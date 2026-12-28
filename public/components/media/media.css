@@ -34,7 +34,16 @@ button.media-tile { cursor: zoom-in; }
   max-height: var(--media-height);
 }
 .media-long .post-media { max-height: none; }
-.media-long .note-duration { font-size: 12px; }
+.long-image-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .55);
+  color: #fff;
+  font-size: 12px;
+}
 .media-broken { padding: 32px; color: var(--muted); font-size: 13px; }
 .media-grid {
   display: grid;
