@@ -10,6 +10,8 @@ public class PostDto {
         @JsonSetter(nulls=Nulls.FAIL, contentNulls=Nulls.FAIL) List<String> imageUrls = List.of();
         @JsonSetter(nulls=Nulls.FAIL) String visibility = "public";
     }
+    public record Search(String keyword, String cursor, Integer limit) {}
+    public record Hit(String id, String content, String createdAt, String nickname, String avatarUrl) {}
     public record CommentInput(String content, String parentId, String clientCommentId) {}
     public record Post(String id, String authorId, String content, String visibility, String createdAt) {}
     public record Image(String postId, String url) {}

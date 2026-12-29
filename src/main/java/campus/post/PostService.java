@@ -44,6 +44,15 @@ class PostService {
         return new Page<>(List.copyOf(summaries(page.items()).values()), page.nextCursor());
     }
 
+    Page<Hit> search(Search query) {
+        String term = query.keyword() == null ? "" : query.keyword().strip();
+        validate(!term.isEmpty() && term.length() <= 24 && term.indexOf(0) < 0, "搜索词应为 1 至 24 字");
+        int size = query.limit() == null ? 20 : query.limit();
+        validate(size >= 1 && size <= 20, "每页应为 1 至 20 条");
+        var rows = db.search(term, Cursor.parse(query.cursor(), false), size + 1);
+        return page(rows, size, r -> new Cursor(r.createdAt(), r.id()).encode());
+    }
+
     Page<Summary> feed(Map<String,String> query, boolean following) {
         validate("all".equals(query.getOrDefault("scope", "all")), "scope 只支持 all");
         String author = query.getOrDefault("authorId", "");

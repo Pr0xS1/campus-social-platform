@@ -2,7 +2,20 @@
 
 《基于 Web 的编程》题目一。三人小组共同实现面向校内学生的模拟社交平台。游客浏览公开动态，学生注册后可发布图文、互动和关注其他同学，管理员可管理学生账号。
 
+## 工程结构
+
+| 目录 | 内容 |
+| --- | --- |
+| [public](public/) | 原生前端页面、组件、样式、图标和演示图片 |
+| [src/main/java/campus](src/main/java/campus/) | Spring Boot 启动类及各业务模块 |
+| [src/main/resources](src/main/resources/) | H2、MySQL 配置及 Flyway 建表脚本 |
+| [src/test](src/test/) | Java 集成测试和可选的旧库导入工具 |
+| [tests](tests/) | 前端工具函数回归测试 |
+| [docs](docs/) | 接口、数据库、分工、联调和提交说明 |
+
 ## 本地预览 Litchi
+
+用 IntelliJ IDEA 打开包含 `pom.xml` 的项目根目录，加载 Maven 工程，选择 JDK 17，运行 [LitchiApplication](src/main/java/campus/LitchiApplication.java)。也可从终端启动。
 
 安装 JDK 17，将 `JAVA_HOME` 指向 JDK 根目录。在仓库根目录用 PowerShell 执行以下命令。首次运行需要联网下载 Maven 和依赖。
 
@@ -15,8 +28,8 @@ macOS 和 Linux 对应命令为 `./mvnw clean verify`、`./mvnw spring-boot:run`
 
 Spring Boot 同时提供原生 HTML、CSS、JavaScript、媒体与同源 API。无需安装 Node.js、npm 或全局 Maven。桌面与手机沿用原 Hash 路由，宽度不超过 768px 时显示手机导航。不要双击 HTML 打开。
 
-- 本地默认使用 H2 文件库 `data/litchi.mv.db`，首次启动由 Flyway 建表。**不会自动导入原 SQLite 数据**。需要保留旧数据时，请在开启演示数据或创建管理员前阅读[离线导入步骤](database/README.md)。
-- 组内使用 MySQL 8.0 时，按[数据库配置](database/README.md)创建空库并设置 `SPRING_PROFILES_ACTIVE=mysql`、`DB_URL`、`DB_USER` 和 `DB_PASSWORD`。
+- 本地默认使用 H2 文件库 `data/litchi.mv.db`，首次启动由 Flyway 建表。**不会自动导入原 SQLite 数据**。需要保留旧数据时，请在开启演示数据或创建管理员前阅读[离线导入步骤](docs/database.md)。
+- 组内使用 MySQL 8.0 时，按[数据库配置](docs/database.md)创建空库并设置 `SPRING_PROFILES_ACTIVE=mysql`、`DB_URL`、`DB_USER` 和 `DB_PASSWORD`。
 - 需要演示时，构建后运行 `java -jar target/litchi-1.0.0.jar --litchi.seed-demo=true`。已有动态或演示账号冲突时跳过。管理员通过 `ADMIN_PASSWORD` 可选初始化。
 - [迁移方案与模块导航](docs/migration.md)列出版本、代码入口和验收步骤。
 
@@ -27,9 +40,9 @@ Spring Boot 同时提供原生 HTML、CSS、JavaScript、媒体与同源 API。�
 3. 在电脑注册，手机登录同一学号并编辑简介，电脑刷新个人主页核对。退出其中一端，另一端应保持登录。管理员封禁后，两端刷新都应回到登录页。
 4. 多端共用主机的数据库和上传目录。上传文件默认在 `uploads/`，可用 `LITCHI_UPLOAD_DIR` 修改。联调结束后按 Ctrl+C 关闭服务。
 
-## 当前进度
+## 功能说明
 
-- 首页支持找人。电脑在顶部输入昵称或完整学号，手机点右上角放大镜。按回车或点搜索提交，点击结果进入主页，返回时恢复搜索，取消后回到原动态位置。游客可搜昵称，登录后可按完整学号查找。搜索只返回公开资料，不搜索动态，不展示学号，也不将搜索词写入网址或本地存储。
+- 首页可按昵称、完整学号（需登录）或公开动态正文搜索。电脑直接输入，手机点右上角放大镜。停止输入 250 毫秒后用 Axios 自动刷新用户和动态两组结果，回车立即搜索。搜索词不会写入网址或本地存储。封禁后隐藏该用户的动态，解封后恢复原可见范围。
 
 - 首页、详情、点赞、评论、发布和作者删除均已接入关系数据库与上传目录，刷新或换设备后仍保留。发布页（`#/publish`）支持正文、本地图片上传、`http/https` 图片链接和公开或仅自己可见，两种图片方式可在同一条动态混用。本地上传图片被公开动态引用后公开可读；仅被私密动态引用或未发布时只有上传者本人可读，其他访问返回 404，且不进入公共缓存。
 - 首页、关注页和主页使用单列动态流。点正文或空白处进入详情，点评论图标进入输入框，点图片打开查看器。
@@ -38,7 +51,7 @@ Spring Boot 同时提供原生 HTML、CSS、JavaScript、媒体与同源 API。�
   - `#/profile/comments` 按“评论动态”和“回复评论”分类显示个人记录。点击自己的留言或引用的评论会展开对应楼层并高亮目标约 2 秒，点击原动态预览可回到帖子顶部。返回时保留所选分类。
   - `#/profile/likes` 用相同的单列动态卡片展示自己点赞过的动态，取消点赞后会即时从列表移除。
   - `#/profile/bookmarks` 按收藏时间倒序展示收藏。书签按钮只代表访问者本人的收藏状态，取消后即时移除。收藏列表及数量仅本人可见。
-- 账号与会话首次启动时自动建库。管理员初始化和找回密码见 [数据库说明](database/README.md)。
+- 数据库连接成功后由 Flyway 自动建表。管理员初始化和找回密码见 [数据库说明](docs/database.md)。
 - 新库默认没有动态。启动时启用 `--litchi.seed-demo=true` 可写入两位虚构学生和三条演示动态（演示账号 `90000001`、`90000002`，密码 `litchiDemo123`）；已有动态或学号冲突时种子不会覆盖数据。
 - 点击动态卡片、详情或评论的头像和昵称进入他人主页。游客和登录用户均可查看对方的公开动态、在公开帖下发表的评论与回复、点赞过的公开帖。私密记录不参与公开分栏计数。点击评论或父引用可定位到原帖楼层并返回对应分类。点击“私信”会打开与该同学的一对一聊天。
 - 关注关系保存在同一数据库，双方人数由关系表统计。关注页只显示已关注作者的公开动态，可按作者筛选。主页每 5 秒及切回窗口时同步人数与关注状态。
@@ -56,21 +69,15 @@ Spring Boot 同时提供原生 HTML、CSS、JavaScript、媒体与同源 API。�
 
 ## 本地测试
 
-运行 `.\mvnw.cmd test` 执行 JUnit 5 集成测试。默认使用内存 H2、合成的 SQLite 备份与临时上传目录。MySQL 复测需单独的测试库，见[数据库说明](database/README.md)。构建和启动不依赖前端测试环境。维护原生 JS 时，可选用已有 Node.js 24 执行 `node --test tests/*.test.mjs` 验证前端工具函数和本地化。
+运行 `.\mvnw.cmd test` 执行 JUnit 5 集成测试。默认使用内存 H2、合成的 SQLite 备份与临时上传目录。MySQL 复测需单独的测试库，见[数据库说明](docs/database.md)。构建和启动不依赖前端测试环境。维护原生 JS 时，可选用已有 Node.js 24 执行 `node --test tests/*.test.mjs` 验证前端工具函数和本地化。
 
 ## 共享文档
 
 | 文档 | 用途 |
 | --- | --- |
-| [社交功能设计与开发清单](docs/social-todo.md) | 功能规则、分阶段进度和联合验收用例 |
-| [需求与分工](team-plan.md) | 必做功能、模块负责人、交接和里程碑 |
-| [技术与接口约定](interface.md) | 页面、共享数据、接口和权限，供三人并行开发 |
+| [社交功能设计与验收](docs/social-todo.md) | 功能规则和联合验收用例 |
+| [需求与分工](docs/team-plan.md) | 必做功能、模块负责人、交接和里程碑 |
+| [技术与接口约定](docs/interface.md) | 页面、共享数据、接口和权限，供三人并行开发 |
 | [动态后端技术文档](docs/posts-backend.md) | C 模块的数据库设计、上传与接口细节、权限矩阵、测试和运维说明 |
-| [GitHub 协作流程](workflow.md) | 首次拉取、个人分支、互审和贡献留痕 |
-| [联调、答辩与提交](delivery.md) | 必做验收、跨设备演示和组长提交清单 |
-
-## 开工顺序
-
-1. 三人将成员 A、B、C 对应到姓名和 GitHub 用户名，再确认组长。组长邀请两位组员加入私有仓库。
-2. 各自从 `main` 创建分支，先按共享接口用模拟数据开发页面，再接入同一后端。
-3. 按联调清单用两台设备完成双账号互动，分别留存个人负责模块的开发证据。
+| [GitHub 协作流程](docs/workflow.md) | 首次拉取、个人分支、互审和贡献留痕 |
+| [联调、答辩与提交](docs/delivery.md) | 必做验收、跨设备演示和组长提交清单 |

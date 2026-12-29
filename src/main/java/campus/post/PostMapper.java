@@ -7,13 +7,15 @@ import org.apache.ibatis.annotations.*;
 
 @Mapper
 public interface PostMapper {
+    String ACTIVE = " EXISTS (SELECT 1 FROM users poster WHERE poster.id=p.authorId AND poster.banned=0) ";
+
     @Insert("INSERT INTO posts VALUES(#{id},#{authorId},#{content},#{visibility},#{createdAt})")
     void insert(Post post);
     @Insert("INSERT INTO post_images VALUES(#{id},#{index},#{url})")
     void image(String id, int index, String url);
     @Select("SELECT COUNT(*) FROM posts") long total();
     @Select("SELECT COUNT(*) FROM uploads WHERE url=#{url} AND userId=#{me}") boolean owns(String url, String me);
-    @Select("SELECT id,authorId,content,visibility,createdAt FROM posts WHERE id=#{id} FOR UPDATE")
+    @Select("SELECT id,authorId,content,visibility,createdAt FROM posts p WHERE p.id=#{id} AND" + ACTIVE + "FOR UPDATE")
     Post lock(String id);
     @Delete("DELETE FROM posts WHERE id=#{id}") void delete(String id);
 
@@ -25,12 +27,21 @@ public interface PostMapper {
           EXISTS(SELECT 1 FROM bookmarks WHERE postId=p.id AND userId=#{viewer}) AS bookmarkedByMe,
         """;
     String BASE = " FROM posts p JOIN users u ON u.id=p.authorId ";
-    String VISIBLE = " (p.visibility='public' OR p.authorId=#{privateOwner}) ";
+    String VISIBLE = " (p.visibility='public' OR p.authorId=#{privateOwner}) AND" + ACTIVE;
+    @Select("""
+        SELECT p.id,p.content,p.createdAt,u.nickname,u.avatarUrl
+        FROM posts p JOIN users u ON u.id=p.authorId
+        WHERE p.visibility='public' AND u.banned=0 AND LOCATE(LOWER(#{term}),LOWER(p.content))>0
+          AND (p.createdAt,p.id) < (#{key.createdAt},#{key.id})
+        ORDER BY p.createdAt DESC,p.id DESC LIMIT #{size}
+        """)
+    List<Hit> search(String term, Cursor key, int size);
+
     String IDS = "<foreach collection='ids' item='pid' open='(' separator=',' close=')'>#{pid}</foreach>";
 
     @Select(FIELDS + "p.createdAt AS sortTime" + BASE + "WHERE" + VISIBLE + """
         AND (#{author} IS NULL OR p.authorId=#{author})
-        AND (NOT #{following} OR (p.visibility='public' AND u.banned=0 AND EXISTS
+        AND (NOT #{following} OR (p.visibility='public' AND EXISTS
           (SELECT 1 FROM follows WHERE followerId=#{viewer} AND followeeId=p.authorId)))
         AND (p.createdAt,p.id) < (#{key.createdAt},#{key.id})
         ORDER BY p.createdAt DESC,p.id DESC LIMIT #{size}

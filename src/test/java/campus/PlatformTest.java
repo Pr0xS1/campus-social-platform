@@ -51,7 +51,7 @@ class PlatformTest {
     }
 
     JsonNode data(User u, String method, String url, Object body) throws Exception {
-        int status = method.equals("POST") && url.startsWith(POSTS) ? 201 : 200;
+        int status = method.equals("POST") && (url.equals(POSTS) || url.endsWith("/comments") && url.startsWith(POSTS)) ? 201 : 200;
         return json.readTree(call(u, method, url, body, status).getContentAsByteArray()).get("data");
     }
 
@@ -72,10 +72,38 @@ class PlatformTest {
         return sign("register", n, PASS, "同学" + n);
     }
 
+    @Test void bannedPostsDisappearAndReturn() throws Exception {
+        User a = student(), b = student(), admin = sign("login","admin","AdminForTests","");
+        String search = POSTS + "/search", status = "/api/admin/users/" + a.id() + "/status";
+        String term = "校园%_" + a.number();
+        String id = send(a,POSTS,Map.of("content","正文" + term)).get("id").asText();
+        send(a,POSTS,Map.of("content",term + "第二条"));
+        send(a,POSTS,Map.of("content",term,"visibility","private"));
+        send(b,POSTS,Map.of("content",term.replace("%_", "x")));
+        var query = Map.of("keyword",term);
+        assertEquals(2,send(a,search,query).get("items").size());
+        var first = send(null,search,Map.of("keyword",term,"limit",1));
+        var next = send(null,search,Map.of("keyword",term,"cursor",first.get("nextCursor").asText()));
+        assertEquals(1,next.get("items").size());
+        assertNotEquals(first.at("/items/0/id"),next.at("/items/0/id"));
+        call(null,"POST",search,Map.of("keyword"," "),400);
+        putData(b,POSTS+"/"+id+"/bookmark");
+        data(admin,"PATCH",status,Map.of("banned",true));
+        assertEquals(0,send(null,search,query).get("items").size());
+        assertEquals(0,read(b,POSTS+"?authorId="+a.id()).get("items").size());
+        assertEquals(0,read(b,"/api/me/bookmarks").get("items").size());
+        call(null,"GET",POSTS+"/"+id,null,404);
+        call(b,"PUT",POSTS+"/"+id+"/like",Map.of(),404);
+        data(admin,"PATCH",status,Map.of("banned",false));
+        assertEquals(2,send(null,search,query).get("items").size());
+        assertEquals(id,read(b,"/api/me/bookmarks").at("/items/0/id").asText());
+    }
+
     @Test void staticBoundary() throws Exception {
-        for (String path : List.of("/", "/index.html","/main.js","/logo/litchi.svg","/mock/media/aju.svg",
-                "/mock/feed.js","/mock/media/meteors.mp4")) call(null,"GET",path,null,200);
-        for (String path : List.of("/pom.xml","/README.md","/application.properties","/db/migration/V1__campus.sql",
+        for (String path : List.of("/", "/index.html","/main.js","/vendor/axios/axios.min.js","/logo/litchi.svg","/mock/media/aju.svg",
+                "/mock/media/linxia.svg","/mock/media/basketball.png","/mock/media/meteors.jpg")) call(null,"GET",path,null,200);
+        for (String path : List.of("/mock/feed.js","/mock/media/meteors.mp4",
+                "/pom.xml","/README.md","/application.properties","/db/migration/V1__campus.sql",
                 "/src/test/java/campus/PlatformTest.java","/database/campus.db","/mock/README.md","/uploads/.previews/a.webp",
                 "/uploads/test.png","/api/missing")) call(null,"GET",path,null,404);
         var blocked = mvc.perform(post(POSTS).header("Origin","https://wrong.example")

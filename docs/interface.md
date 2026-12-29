@@ -2,9 +2,9 @@
 
 ## 多人多端的运行方式
 
-前端使用原生 HTML5、CSS3 和 JavaScript，Spring Boot 3 和 Spring MVC提供页面和同源 JSON 接口。电脑与手机打开同一个服务地址即可共享 MySQL 8.0（本地可用 H2） 中的账号、关注关系、动态、点赞和评论。上传文件保存在同一主机的 `uploads/` 目录。
+前端使用原生 HTML5、CSS3 和 JavaScript，Spring Boot 3 和 Spring MVC 提供页面和同源 JSON 接口。电脑与手机打开同一个服务地址即可共享 MySQL 8.0（本地可用 H2）中的账号、关注关系、动态、点赞和评论。上传文件保存在同一主机的 `uploads/` 目录。
 
-当前预览使用原生 JavaScript 单页面应用。浏览器加载一次 `public/index.html`，再由 `public/main.js` 读取 Hash 路由并更新主内容区。启动步骤见 [README](README.md)。账号、会话、动态、上传记录、点赞、评论、关注关系、一对一私信和互动通知均已接入 MySQL 8.0（本地可用 H2）。
+当前预览使用原生 JavaScript 单页面应用。浏览器加载一次 `public/index.html`，再由 `public/main.js` 读取 Hash 路由并更新主内容区。启动步骤见 [README](../README.md)。账号、会话、动态、上传记录、点赞、评论、关注关系、一对一私信和互动通知均已接入 MySQL 8.0（本地可用 H2）。
 
 | 页面 | 路径约定 | 负责 |
 | --- | --- | --- |
@@ -28,6 +28,7 @@ B 的登录、注册、找回、编辑、管理入口分别为 `#/login`、`#/re
 | 找回密码、修改资料 | `POST /auth/password-reset`、`PATCH /users/me` | 找回使用仅供演示的管理员发放一次性验证码，提交 studentId、code 及 newPassword。资料字段为 `nickname`、`avatarUrl`、`bio`、`interests` | B |
 | 公开资料 | `GET /users/:id` | 返回公开资料和账号 ID，与 `GET /auth/me` 一样包含只读整数 `followingCount` 和 `followerCount` | B |
 | 搜索用户 | `POST /users/search` | JSON 传 `keyword`（去除首尾空白后 1–24 字）、`limit`（默认且最多 20）、`cursor`（首屏为 null）。登录后完整学号优先，其次为昵称全等、昵称包含，同组按 ID 排序。返回 `items, total, nextCursor, loginForStudentId`。每项仅含 id、nickname、avatarUrl、bio、interests、followedByMe、isMe、matchType（studentId 或 nickname）。游客只匹配昵称，输入 6–16 位数字均提示登录。排除管理员、封禁和旧占位账号。 | 项目组 |
+| 搜索动态 | `POST /posts/search` | JSON 参数同用户搜索，按正文包含关键词匹配，按发布时间和 ID 倒序，仅返回未封禁作者的公开动态。返回 `items, nextCursor`，每项含 `id, content, createdAt, nickname, avatarUrl`。 |
 | 管理账号 | `GET /admin/users`、`PATCH /admin/users/:id/status`、`POST /admin/users/:id/reset-profile` | 管理员通过 `POST /admin/users/:id/reset-code` 签发验证码。查看账号、封禁和恢复，重置头像、昵称、简介和兴趣为默认值 | B |
 | 查看动态流和作者动态 | `GET /posts?scope=all`、`GET /posts?authorId=&cursor=&limit=` | 倒序返回可见动态，`limit` 默认 20、最大 50。作者本人查询自己的历史可包含仅自己可见的动态 | C |
 | 上传与发布 | `POST /uploads`、`POST /posts` | 上传用 `multipart/form-data`，字段名 `image`，限单张 JPEG/PNG/WebP/GIF 且不超过 5 MB，返回同源相对 `url`。发布用 `content`（≤2000 字）、`imageUrls`（≤9 个）、`visibility`；本地地址须为当前用户上传，外链只接受 `http/https`；发布页同时支持本地选图和粘贴图片链接 | C |
@@ -58,7 +59,7 @@ B 的登录、注册、找回、编辑、管理入口分别为 `#/login`、`#/re
 | `PUT /me/chats/:peerId/read` | 上报 `{throughMessageId}`，只能推进本人的当前会话已读位置。 |
 | `GET /me/unread-counts` | 返回 `userId, messages, requests, notifications`。私信角标为 `messages + requests`，通知角标独立显示 `notifications`。 |
 
-状态包括 `new`（可发首条）、`waiting`（禁止追加）、`request`（可处理）、`ignored`（仅接收方可见）、`direct`（互关或已经同意）和 `blocked`（对方账号封禁，既有记录只读）。`canShare` 只表示双方是否可以直接聊天。发送时在写事务内复核双方关系和公开动态的可见性。不可直接聊天返回 403，原帖已删除或私密返回 404。
+状态包括 `new`（可发首条）、`waiting`（禁止追加）、`request`（可处理）、`ignored`（仅接收方可见）、`direct`（互关或已经同意）和 `blocked`（对方账号封禁，既有记录只读）。`canShare` 只表示双方是否可以直接聊天。发送时在写事务内复核双方关系和公开动态的可见性。不可直接聊天返回 403，原帖已删除、私密或作者被封禁时返回 404。
 
 转发不产生新动态。消息中的 `post` 为读取时生成的 `{id, author, excerpt, thumbnail}`，含当前作者昵称、最多 120 字的摘要和第一张图片地址。无图时 `thumbnail` 为空。不可见时 `postId` 和 `post` 均返回 null。会话列表只显示通用分享提示。
 
@@ -78,7 +79,7 @@ B 的登录、注册、找回、编辑、管理入口分别为 `#/login`、`#/re
 
 动态摘要包括 `id`、`author`（`id`、`nickname`、`avatarUrl`）、`content`、`imageUrls`、`visibility`、`likeCount`、`commentCount`、`likedByMe`、`bookmarkedByMe` 和 `createdAt`。`visibility` 取 `public` 或 `private`，仅作者可查看 `private`。时间流以发布时间和 ID 倒序作为稳定排序。成员 A 负责列表承载和导航，成员 C 负责卡片的交互及接口。
 
-动态与上传接口的完整请求字段、响应示例、错误码、权限矩阵和数据库表见 [动态后端技术文档](docs/posts-backend.md)。成功响应仍为 `{ "data": ... }`，动态列表的 `data` 为 `{ "items": [...], "nextCursor": string | null }`，游标对客户端不透明。
+动态与上传接口的完整请求字段、响应示例、错误码、权限矩阵和数据库表见 [动态后端技术文档](posts-backend.md)。成功响应仍为 `{ "data": ... }`，动态列表的 `data` 为 `{ "items": [...], "nextCursor": string | null }`，游标对客户端不透明。
 
 ## 数据与权限
 
